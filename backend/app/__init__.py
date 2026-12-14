@@ -1,0 +1,1 @@
+"""CompeteX AI backend package."""

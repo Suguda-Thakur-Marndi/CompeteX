@@ -1,0 +1,118 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: competex-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-competex}
+      POSTGRES_USER: ${POSTGRES_USER:-competex_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-competex_user} -d ${POSTGRES_DB:-competex}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: competex-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: competex-backend
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-CompeteX AI}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_V1_PREFIX: ${API_V1_PREFIX:-/api/v1}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-competex_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-competex}
+      REDIS_URL: redis://redis:6379/${REDIS_DB:-0}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      DATAIMPULSE_ENABLED: ${DATAIMPULSE_ENABLED:-false}
+      DATAIMPULSE_HOST: ${DATAIMPULSE_HOST:-gw.dataimpulse.com}
+      DATAIMPULSE_PORT: ${DATAIMPULSE_PORT:-823}
+      DATAIMPULSE_STICKY_PORT_START: ${DATAIMPULSE_STICKY_PORT_START:-10000}
+      DATAIMPULSE_STICKY_PORT_END: ${DATAIMPULSE_STICKY_PORT_END:-20000}
+      DATAIMPULSE_STICKY_TTL_MINUTES: ${DATAIMPULSE_STICKY_TTL_MINUTES:-30}
+      DATAIMPULSE_PROTOCOL: ${DATAIMPULSE_PROTOCOL:-http}
+      DATAIMPULSE_USERNAME: ${DATAIMPULSE_USERNAME:-}
+      DATAIMPULSE_PASSWORD: ${DATAIMPULSE_PASSWORD:-}
+      DATAIMPULSE_ALLOWED_COUNTRIES: ${DATAIMPULSE_ALLOWED_COUNTRIES:-IN,US,GB,DE}
+      PROXY_TIMEOUT_SECONDS: ${PROXY_TIMEOUT_SECONDS:-15}
+      PROXY_MAX_RETRIES: ${PROXY_MAX_RETRIES:-2}
+      PROXY_MAX_CONCURRENCY: ${PROXY_MAX_CONCURRENCY:-5}
+      PROXY_HEALTHCHECK_URL: ${PROXY_HEALTHCHECK_URL:-https://api.ipify.org?format=json}
+      EVIDENCE_STORAGE_DIR: /app/storage/raw-evidence
+      JOB_WORKER_ENABLED: ${JOB_WORKER_ENABLED:-true}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+      - evidence_data:/app/storage
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: competex-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api/v1}
+      VITE_APP_NAME: ${VITE_APP_NAME:-CompeteX AI}
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+  evidence_data:
+  frontend_node_modules:

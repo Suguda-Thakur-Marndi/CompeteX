@@ -1,0 +1,265 @@
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import {
+  Activity,
+  Building2,
+  Compass,
+  Database,
+  DollarSign,
+  FlaskConical,
+  Globe,
+  History,
+  LayoutDashboard,
+  LogOut,
+  MessageSquareText,
+  Package,
+  Radar,
+  Settings,
+  Sparkles,
+} from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
+import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarProvider,
+  SidebarTrigger,
+} from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/sidebarContext'
+
+interface NavItem {
+  label: string
+  to: string
+  icon: typeof LayoutDashboard
+}
+
+interface NavGroup {
+  title: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: 'Observatory',
+    items: [
+      { label: 'Dashboard Overview', to: '/', icon: LayoutDashboard },
+      { label: 'Research Workspace', to: '/research', icon: FlaskConical },
+      { label: 'Data Sources', to: '/sources', icon: Database },
+      { label: 'Research History', to: '/history', icon: History },
+    ],
+  },
+  {
+    title: 'Intelligence Modules',
+    items: [
+      { label: 'Competitors', to: '/competitors', icon: Compass },
+      { label: 'Product Intelligence', to: '/products', icon: Package },
+      { label: 'Price Intelligence', to: '/pricing', icon: DollarSign },
+      { label: 'Review Intelligence', to: '/reviews', icon: MessageSquareText },
+      { label: 'Global Markets', to: '/markets', icon: Globe },
+      { label: 'AI Insights', to: '/insights', icon: Sparkles },
+    ],
+  },
+  {
+    title: 'Administration',
+    items: [{ label: 'Settings', to: '/settings', icon: Settings }],
+  },
+]
+
+function getRouteLabel(pathname: string): string {
+  for (const group of NAV_GROUPS) {
+    const match = group.items.find((item) => item.to === pathname)
+    if (match) {
+      return match.label
+    }
+  }
+  return 'Observatory'
+}
+
+function SidebarNav() {
+  const { isCollapsed, setMobileOpen } = useSidebar()
+  const { user, organizations, activeOrganizationId, setActiveOrganizationId, logout } = useAuth()
+
+  return (
+    <Sidebar>
+      <div className="flex h-14 items-center gap-2.5 border-b border-border px-4">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-blue-500/30 bg-[#162033] text-blue-400">
+          <Radar className="h-4 w-4" aria-hidden="true" />
+        </div>
+        {!isCollapsed && (
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold tracking-tight text-slate-100">
+              CompeteX AI
+            </p>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+              Phase 1 · Foundation
+            </p>
+          </div>
+        )}
+      </div>
+
+      {!isCollapsed && organizations.length > 0 && (
+        <div className="border-b border-border px-3 py-3">
+          <p className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <Building2 className="h-3 w-3" aria-hidden="true" />
+            Organization
+          </p>
+          <Select
+            value={activeOrganizationId ?? organizations[0].id}
+            onValueChange={setActiveOrganizationId}
+          >
+            <SelectTrigger aria-label="Select active organization">
+              <SelectValue placeholder="Select organization" />
+            </SelectTrigger>
+            <SelectContent>
+              {organizations.map((org) => (
+                <SelectItem key={org.id} value={org.id}>
+                  {org.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <SidebarContent>
+        {NAV_GROUPS.map((group) => (
+          <div key={group.title} className="space-y-1">
+            {!isCollapsed && (
+              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                {group.title}
+              </p>
+            )}
+            <nav className="space-y-0.5" aria-label={group.title}>
+              {group.items.map((item) => {
+                const Icon = item.icon
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/'}
+                    onClick={() => setMobileOpen(false)}
+                    title={isCollapsed ? item.label : undefined}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors',
+                        isActive
+                          ? 'bg-blue-500/15 text-blue-300 border border-blue-500/25'
+                          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 border border-transparent',
+                        isCollapsed && 'justify-center px-2',
+                      )
+                    }
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                )
+              })}
+            </nav>
+          </div>
+        ))}
+      </SidebarContent>
+
+      <div className="border-t border-border p-3">
+        <div
+          className={cn(
+            'flex items-center gap-2.5',
+            isCollapsed ? 'justify-center' : 'justify-between',
+          )}
+        >
+          {!isCollapsed && user && (
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-200">{user.full_name}</p>
+              <p className="truncate font-mono text-[11px] text-slate-400">{user.email}</p>
+            </div>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={logout}
+            aria-label="Sign out"
+            title="Sign out"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+    </Sidebar>
+  )
+}
+
+function TopTelemetryBar() {
+  const location = useLocation()
+  const { activeOrganization } = useAuth()
+  const apiHealth = useApiHealth()
+  const dbHealth = useDatabaseHealth()
+  const redisHealth = useRedisHealth()
+
+  const allHealthy =
+    apiHealth.data?.status === 'healthy' &&
+    dbHealth.data?.status === 'healthy' &&
+    redisHealth.data?.status === 'healthy'
+
+  const anyError = apiHealth.isError || dbHealth.isError || redisHealth.isError
+
+  return (
+    <header className="flex h-14 items-center justify-between border-b border-border bg-[#0d1422]/85 px-4 sm:px-6">
+      <div className="flex items-center gap-3 min-w-0">
+        <SidebarTrigger />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs text-slate-400">
+            <span className="truncate">{activeOrganization?.name ?? 'Workspace'}</span>
+            <span aria-hidden="true">/</span>
+            <span className="truncate font-medium text-slate-200">
+              {getRouteLabel(location.pathname)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div
+          className={cn(
+            'flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-[11px]',
+            anyError
+              ? 'border-red-500/30 bg-red-500/10 text-red-300'
+              : allHealthy
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-border bg-[#111a2b] text-slate-300',
+          )}
+        >
+          <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>
+            {anyError ? 'Service Degraded' : allHealthy ? 'Core Systems Online' : 'Checking Telemetry'}
+          </span>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+export function AppLayout() {
+  return (
+    <SidebarProvider>
+      <div className="flex min-h-screen w-full bg-background text-foreground">
+        <SidebarNav />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopTelemetryBar />
+          <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-7xl space-y-6">
+              <Outlet />
+            </div>
+          </main>
+        </div>
+      </div>
+    </SidebarProvider>
+  )
+}
