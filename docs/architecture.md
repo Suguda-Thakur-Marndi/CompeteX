@@ -99,3 +99,10 @@ erDiagram
 ## Phase 1 Scope Boundaries
 
 Phase 1 intentionally excludes autonomous agents, web scraping, proxy infrastructure, competitor discovery, pricing extraction, review collection, and scheduled research pipelines. Module pages for downstream domains render explicit empty states until Phase 2+ data collection pipelines are implemented.
+
+## Multi-Phase System Evolution (Phases 2–5)
+
+- **Phase 2 (Acquisition & Normalization):** Authorized connector registry (`open_food_facts`, `permitted_jsonld`, `merchant_product_feed`, `shopify_public_catalog`), Redis-backed `JobManager`, Schema.org extractors, `Decimal` normalization, DataImpulse proxy routing, and SHA-256 raw evidence tracking ([Data Acquisition](architecture/data-acquisition.md)).
+- **Phase 3 (Autonomous Multi-Agent Research):** 8-agent LangGraph `StateGraph` orchestrated by `ResearchExecutionManager` with `AsyncPostgresSaver` checkpoints, bounded token/cost ledgers, and follow-up scheduler ([Agent Architecture](agents/agent-architecture.md)).
+- **Phase 4 (Competitive Intelligence & Analytics):** Deterministic pricing stats, Historical Pricing Index (`Base = 100`), non-hardcoded FX conversion, competitor benchmarking, 8-topic review intelligence, feature comparisons, opportunity detection, and trust scoring ([Phase 4 Analytics](analytics/architecture.md)).
+- **Phase 5 (Continuous Monitoring, Alerts & Automated Research):** `MonitoringManager` hooked into the unified `_scheduler_loop` with PostgreSQL `SKIP LOCKED` + lease locking, deterministic `ChangeDetectionEngine` with SHA-256 fingerprint deduplication, threshold/cooldown `AlertEngine`, provider-independent `NotificationDispatcher` (in-app + optional SMTP), and quota-bounded non-recursive `AutomatedResearchTriggerService` ([Monitoring Architecture](monitoring/architecture.md)).

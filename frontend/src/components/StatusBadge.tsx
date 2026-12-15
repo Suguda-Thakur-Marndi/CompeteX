@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui/badge'
+import type { QAStatus, ResearchExecutionStatus } from '@/types/agentResearch'
 import type { CollectionJobStatus, DataQualityStatus } from '@/types/collection'
 import type { ProjectStatus } from '@/types/project'
 
@@ -44,7 +45,30 @@ export function CollectionJobStatusBadge({ status }: { status: CollectionJobStat
 }
 
 export function DataQualityBadge({ status }: { status: DataQualityStatus }) {
-  const config = QUALITY_STATUS_MAP[status]
+  const config = QUALITY_STATUS_MAP[status] ?? {
+    variant: 'muted' as const,
+    label: status || 'Unknown',
+  }
+  return <Badge variant={config.variant}>{config.label}</Badge>
+}
+
+const QA_STATUS_MAP: Record<
+  QAStatus,
+  { label: string; variant: 'success' | 'warning' | 'danger' | 'muted' }
+> = {
+  verified: { label: 'Verified', variant: 'success' },
+  needs_review: { label: 'Needs Review', variant: 'warning' },
+  rejected: { label: 'Rejected', variant: 'danger' },
+  incomplete: { label: 'Incomplete', variant: 'muted' },
+}
+
+export function ResearchExecutionStatusBadge({ status }: { status: ResearchExecutionStatus }) {
+  const config = JOB_STATUS_MAP[status]
+  return <Badge variant={config.variant}>{config.label}</Badge>
+}
+
+export function QAStatusBadge({ status }: { status: QAStatus }) {
+  const config = QA_STATUS_MAP[status]
   return <Badge variant={config.variant}>{config.label}</Badge>
 }
 

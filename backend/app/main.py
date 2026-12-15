@@ -15,21 +15,37 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, request_id_ctx
 from app.database.session import close_connections
 from app.jobs.manager import get_job_manager, reset_job_manager
+from app.jobs.research_manager import get_research_manager, reset_research_manager
+from app.monitoring.manager import get_monitoring_manager, reset_monitoring_manager
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Manage application startup, background collection worker, and shutdown."""
+    """Manage application startup, background collection/agent/monitoring workers, and shutdown."""
     settings = get_settings()
     logger.info("Starting %s (%s)", settings.app_name, settings.environment)
     job_manager = get_job_manager() if settings.job_worker_enabled else None
+    research_manager = get_research_manager() if settings.agent_worker_enabled else None
+    monitoring_manager = get_monitoring_manager() if settings.monitoring_worker_enabled else None
     if job_manager is not None:
         await job_manager.start_worker()
+    if monitoring_manager is not None and research_manager is not None:
+        research_manager.add_scheduler_hook(monitoring_manager.run_scheduler_tick)
+    if research_manager is not None:
+        await research_manager.start_worker()
+    if monitoring_manager is not None:
+        await monitoring_manager.start_worker()
     try:
         yield
     finally:
+        if monitoring_manager is not None:
+            await monitoring_manager.stop_worker()
+            reset_monitoring_manager()
+        if research_manager is not None:
+            await research_manager.stop_worker()
+            reset_research_manager()
         if job_manager is not None:
             await job_manager.stop_worker()
             reset_job_manager()

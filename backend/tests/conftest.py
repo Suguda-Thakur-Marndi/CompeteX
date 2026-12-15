@@ -20,6 +20,13 @@ elif _ROOT_ENV.exists():
 os.environ.setdefault("ENVIRONMENT", "test")
 os.environ.setdefault("JWT_SECRET_KEY", "competex-pytest-jwt-secret-key-minimum-32-chars")
 os.environ.setdefault("JOB_WORKER_ENABLED", "false")
+os.environ.setdefault("AGENT_WORKER_ENABLED", "false")
+os.environ.setdefault("MONITORING_WORKER_ENABLED", "false")
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql+asyncpg://competex_user:local-dev-password@127.0.0.1:5432/competex_test",
+)
+os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 if "TEST_DATABASE_URL" in os.environ:
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
 if "TEST_REDIS_URL" in os.environ:
@@ -36,7 +43,7 @@ from app.database.session import (  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
+@pytest_asyncio.fixture(scope="session")
 async def prepare_test_database() -> AsyncIterator[None]:
     """Recreate clean schema on the configured PostgreSQL test database."""
     get_settings.cache_clear()
@@ -49,13 +56,22 @@ async def prepare_test_database() -> AsyncIterator[None]:
 
 
 @pytest_asyncio.fixture
-async def db_session() -> AsyncIterator[AsyncSession]:
+async def db_session(prepare_test_database: None) -> AsyncIterator[AsyncSession]:
     """Yield a clean database session and truncate tables between tests."""
+    _ = prepare_test_database
     session_factory = get_session_factory()
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE price_observations, product_variants, products, "
+                "TRUNCATE TABLE notification_deliveries, notification_preferences, "
+                "alert_events, alert_rules, detected_changes, monitoring_checkpoints, "
+                "monitoring_executions, monitoring_configurations, "
+                "intelligence_insights, market_opportunities, "
+                "product_feature_comparisons, review_topics, competitor_benchmarks, "
+                "pricing_analytics_snapshots, research_evidence_references, market_insights, "
+                "product_match_results, discovered_competitors, agent_execution_events, "
+                "agent_runs, research_plans, research_executions, "
+                "price_observations, product_variants, products, "
                 "raw_evidence_metadata, collection_errors, collection_jobs, competitors, "
                 "research_sources, research_projects, organization_memberships, "
                 "organizations, markets, users RESTART IDENTITY CASCADE"

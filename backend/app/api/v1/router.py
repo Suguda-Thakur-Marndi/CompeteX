@@ -3,10 +3,16 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    agent_research,
+    alerts,
+    analytics,
     auth,
+    changes,
     collections,
     health,
     markets,
+    monitoring,
+    notifications,
     organizations,
     products,
     projects,
@@ -24,3 +30,9 @@ api_v1_router.include_router(sources.router)
 api_v1_router.include_router(collections.router)
 api_v1_router.include_router(products.router)
 api_v1_router.include_router(proxies.router)
+api_v1_router.include_router(agent_research.router)
+api_v1_router.include_router(analytics.router)
+api_v1_router.include_router(monitoring.router)
+api_v1_router.include_router(changes.router)
+api_v1_router.include_router(alerts.router)
+api_v1_router.include_router(notifications.router)

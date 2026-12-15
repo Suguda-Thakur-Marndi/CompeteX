@@ -5,11 +5,17 @@ import { AuthProvider } from '@/hooks/AuthProvider'
 import { AppLayout } from '@/layouts/AppLayout'
 import { createQueryClient } from '@/lib/queryClient'
 import { AiInsightsPage } from '@/pages/AiInsightsPage'
+import { AlertCenterPage } from '@/pages/AlertCenterPage'
+import { ChangeIntelligencePage } from '@/pages/ChangeIntelligencePage'
 import { CompetitorsPage } from '@/pages/CompetitorsPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { DataSourcesPage } from '@/pages/DataSourcesPage'
 import { GlobalMarketsPage } from '@/pages/GlobalMarketsPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { MarketOpportunitiesPage } from '@/pages/MarketOpportunitiesPage'
+import { MonitoringCenterPage } from '@/pages/MonitoringCenterPage'
+import { MonitoringDetailPage } from '@/pages/MonitoringDetailPage'
+import { NotificationSettingsPage } from '@/pages/NotificationSettingsPage'
 import { PriceIntelligencePage } from '@/pages/PriceIntelligencePage'
 import { ProductIntelligencePage } from '@/pages/ProductIntelligencePage'
 import { RegisterPage } from '@/pages/RegisterPage'
@@ -35,10 +41,16 @@ export function AppRoutes() {
           <Route path="/products" element={<ProductIntelligencePage />} />
           <Route path="/pricing" element={<PriceIntelligencePage />} />
           <Route path="/reviews" element={<ReviewIntelligencePage />} />
+          <Route path="/opportunities" element={<MarketOpportunitiesPage />} />
           <Route path="/markets" element={<GlobalMarketsPage />} />
           <Route path="/insights" element={<AiInsightsPage />} />
+          <Route path="/monitoring" element={<MonitoringCenterPage />} />
+          <Route path="/monitoring/:id" element={<MonitoringDetailPage />} />
+          <Route path="/changes" element={<ChangeIntelligencePage />} />
+          <Route path="/alerts" element={<AlertCenterPage />} />
           <Route path="/history" element={<ResearchHistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/notifications" element={<NotificationSettingsPage />} />
         </Route>
       </Route>
 

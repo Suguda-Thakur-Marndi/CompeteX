@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "CompeteX AI"
-    app_version: str = "0.2.0"
+    app_version: str = "0.5.0"
     environment: Literal["development", "test", "staging", "production"] = "development"
     log_level: str = "INFO"
     api_v1_prefix: str = "/api/v1"
@@ -72,6 +72,66 @@ class Settings(BaseSettings):
     job_max_concurrency: int = 2
     job_default_max_attempts: int = 3
 
+    # Phase 3 LLM provider & agent orchestration settings (keys strictly from environment)
+    llm_provider: Literal["gemini", "openai"] = "gemini"
+    llm_model: str | None = None
+    gemini_default_model: str = "gemini-2.5-flash"
+    openai_default_model: str = "gpt-4o-mini"
+    gemini_api_key: str | None = None
+    google_api_key: str | None = None
+    openai_api_key: str | None = None
+    llm_temperature: float = 0.0
+    llm_timeout_seconds: float = 45.0
+    llm_max_retries: int = 2
+    llm_input_cost_per_1m_tokens: float | None = None
+    llm_output_cost_per_1m_tokens: float | None = None
+    llm_pricing_json: str = ""
+
+    # Phase 3 autonomous execution bounds & checkpointing
+    agent_worker_enabled: bool = True
+    agent_max_concurrency: int = 2
+    agent_default_max_duration_seconds: int = 300
+    agent_default_max_iterations: int = 12
+    agent_default_max_collection_tasks: int = 10
+    agent_default_max_retries: int = 2
+    agent_default_max_tokens: int = 120000
+    agent_default_max_cost_usd: float | None = None
+    agent_stale_observation_days: int = 30
+    agent_checkpoint_enabled: bool = True
+    agent_scheduler_poll_seconds: float = 30.0
+
+    # Phase 4 FX provider & analytics freshness settings (zero hardcoded FX rates)
+    fx_provider_mode: Literal["auto", "frankfurter", "configured", "disabled"] = "auto"
+    fx_frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
+    fx_rates_json: str = ""
+    fx_timeout_seconds: float = 5.0
+    fx_cache_ttl_seconds: int = 3600
+    analytics_stale_days: int = 30
+
+    # Phase 5 Continuous Monitoring, Alerts & Automated Research Bounds
+    monitoring_worker_enabled: bool = True
+    monitoring_max_concurrency: int = 2
+    monitoring_min_interval_minutes: int = 60
+    monitoring_max_monitors_per_org: int = 50
+    monitoring_max_runs_per_day_per_org: int = 250
+    monitoring_max_auto_research_per_day_per_org: int = 10
+    monitoring_auto_research_cooldown_minutes: int = 360
+    monitoring_lock_ttl_seconds: int = 600
+    monitoring_default_timeout_seconds: int = 180
+    monitoring_default_max_retries: int = 2
+    monitoring_significant_price_pct: float = 10.0
+
+    # Phase 5 Notifications & Configurable Email Provider (never expose secrets)
+    smtp_enabled: bool = False
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from_email: str | None = None
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: float = 10.0
+    notification_max_retries: int = 3
+
     @field_validator("jwt_secret_key")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:
@@ -94,12 +154,33 @@ class Settings(BaseSettings):
             raise ValueError("DATAIMPULSE_STICKY_TTL_MINUTES must be between 1 and 120")
         return value
 
-    @field_validator("proxy_max_concurrency", "collection_max_concurrency", "job_max_concurrency")
+    @field_validator(
+        "proxy_max_concurrency",
+        "collection_max_concurrency",
+        "job_max_concurrency",
+        "agent_max_concurrency",
+        "monitoring_max_concurrency",
+    )
     @classmethod
     def validate_positive_concurrency(cls, value: int) -> int:
         if value <= 0:
             raise ValueError("Concurrency limits must be positive integers")
         return value
+
+    @property
+    def resolved_gemini_api_key(self) -> str | None:
+        raw = self.gemini_api_key or self.google_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def resolved_openai_api_key(self) -> str | None:
+        raw = self.openai_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def postgres_sync_dsn(self) -> str:
+        """Return a psycopg-compatible PostgreSQL DSN for LangGraph checkpointing."""
+        return self.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -110,6 +191,11 @@ class Settings(BaseSettings):
             parsed = json.loads(raw)
             return [str(origin).strip() for origin in parsed if str(origin).strip()]
         return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+    @property
+    def smtp_configured(self) -> bool:
+        """Return True when SMTP email delivery is enabled and minimally configured."""
+        return bool(self.smtp_enabled and self.smtp_host and self.smtp_from_email)
 
     @property
     def dataimpulse_countries_list(self) -> list[str]:

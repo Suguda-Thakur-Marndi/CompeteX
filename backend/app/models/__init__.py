@@ -1,5 +1,29 @@
 """ORM model exports for SQLAlchemy and Alembic metadata discovery."""
 
+from app.models.agent_research import (
+    AgentExecutionEvent,
+    AgentRun,
+    AgentRunStatus,
+    DiscoveredCompetitor,
+    InsightType,
+    MarketInsight,
+    MatchValidationStatus,
+    ProductMatchResult,
+    QAStatus,
+    ResearchDepth,
+    ResearchEvidenceReference,
+    ResearchExecution,
+    ResearchExecutionStatus,
+    ResearchPlanRecord,
+)
+from app.models.analytics import (
+    CompetitorBenchmark,
+    IntelligenceInsight,
+    MarketOpportunity,
+    PricingAnalyticsSnapshot,
+    ProductFeatureComparison,
+    ReviewTopic,
+)
 from app.models.collection_job import (
     CollectionError,
     CollectionJob,
@@ -9,6 +33,24 @@ from app.models.collection_job import (
 from app.models.competitor import Competitor
 from app.models.market import Market
 from app.models.membership import OrganizationMembership, OrganizationRole
+from app.models.monitoring import (
+    AlertEvent,
+    AlertRule,
+    AlertSeverity,
+    AlertStatus,
+    ChangeCategory,
+    DetectedChange,
+    MonitoringCheckpoint,
+    MonitoringConfiguration,
+    MonitoringExecution,
+    MonitoringExecutionStatus,
+    MonitoringFrequency,
+    MonitoringTargetType,
+    NotificationChannel,
+    NotificationDelivery,
+    NotificationDeliveryStatus,
+    NotificationPreference,
+)
 from app.models.organization import Organization
 from app.models.price_observation import PriceObservation
 from app.models.product import DataQualityStatus, Product, ProductVariant
@@ -17,21 +59,57 @@ from app.models.research_source import ResearchSource
 from app.models.user import User
 
 __all__ = [
+    "AgentExecutionEvent",
+    "AgentRun",
+    "AgentRunStatus",
+    "AlertEvent",
+    "AlertRule",
+    "AlertSeverity",
+    "AlertStatus",
+    "ChangeCategory",
     "CollectionError",
     "CollectionJob",
     "CollectionJobStatus",
     "Competitor",
+    "CompetitorBenchmark",
     "DataQualityStatus",
+    "DetectedChange",
+    "DiscoveredCompetitor",
+    "InsightType",
+    "IntelligenceInsight",
     "Market",
+    "MarketInsight",
+    "MarketOpportunity",
+    "MatchValidationStatus",
+    "MonitoringCheckpoint",
+    "MonitoringConfiguration",
+    "MonitoringExecution",
+    "MonitoringExecutionStatus",
+    "MonitoringFrequency",
+    "MonitoringTargetType",
+    "NotificationChannel",
+    "NotificationDelivery",
+    "NotificationDeliveryStatus",
+    "NotificationPreference",
     "Organization",
     "OrganizationMembership",
     "OrganizationRole",
     "PriceObservation",
+    "PricingAnalyticsSnapshot",
     "Product",
+    "ProductFeatureComparison",
+    "ProductMatchResult",
     "ProductVariant",
     "ProjectStatus",
+    "QAStatus",
     "RawEvidenceMetadata",
+    "ResearchDepth",
+    "ResearchEvidenceReference",
+    "ResearchExecution",
+    "ResearchExecutionStatus",
+    "ResearchPlanRecord",
     "ResearchProject",
     "ResearchSource",
+    "ReviewTopic",
     "User",
 ]

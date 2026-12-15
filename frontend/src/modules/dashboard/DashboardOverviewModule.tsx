@@ -7,6 +7,8 @@ import {
   Globe,
   Layers,
   Package,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   Bar,
@@ -21,9 +23,17 @@ import { EmptyState } from '@/components/EmptyState'
 import { StatCard } from '@/components/StatCard'
 import { ErrorBanner, LoadingState } from '@/components/StatePanels'
 import { HealthBadge } from '@/components/StatusBadge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  useAnalyticsInsights,
+  useDataQuality,
+  useMarketOpportunities,
+  useRefreshAnalytics,
+} from '@/hooks/useAnalytics'
 import { useAuth } from '@/hooks/useAuth'
+import { useAgentExecutions, useOrgCompetitors } from '@/hooks/useAgentResearch'
 import { useCollectionJobs, useProducts, useSources } from '@/hooks/useCollections'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
 import { useMarkets } from '@/hooks/useMarkets'
@@ -36,6 +46,12 @@ export function DashboardOverviewModule() {
   const sourcesQuery = useSources()
   const jobsQuery = useCollectionJobs(activeOrganization?.id)
   const productsQuery = useProducts({ organizationId: activeOrganization?.id })
+  const executionsQuery = useAgentExecutions(activeOrganization?.id)
+  const competitorsQuery = useOrgCompetitors(activeOrganization?.id)
+  const insightsQuery = useAnalyticsInsights({ organizationId: activeOrganization?.id })
+  const opportunitiesQuery = useMarketOpportunities({ organizationId: activeOrganization?.id })
+  const dataQualityQuery = useDataQuality(activeOrganization?.id)
+  const refreshAnalytics = useRefreshAnalytics()
   const apiHealth = useApiHealth()
   const dbHealth = useDatabaseHealth()
   const redisHealth = useRedisHealth()
@@ -63,7 +79,19 @@ export function DashboardOverviewModule() {
   const sources = sourcesQuery.data ?? []
   const jobs = jobsQuery.data ?? []
   const products = productsQuery.data ?? []
+  const executions = executionsQuery.data ?? []
+  const competitors = competitorsQuery.data ?? []
+  const insights = Array.isArray(insightsQuery.data?.insights)
+    ? insightsQuery.data.insights
+    : []
+  const opportunities = Array.isArray(opportunitiesQuery.data?.opportunities)
+    ? opportunitiesQuery.data.opportunities
+    : []
+  const dq =
+    dataQualityQuery.data && !Array.isArray(dataQualityQuery.data) ? dataQualityQuery.data : null
+
   const activeMarketsCount = markets.filter((m) => m.is_active).length
+  const canMutate = activeOrganization ? activeOrganization.role !== 'viewer' : false
 
   const statusBreakdown = [
     { status: 'Draft', count: projects.filter((p) => p.status === 'draft').length },
@@ -89,32 +117,41 @@ export function DashboardOverviewModule() {
       status: products.length > 0 ? `${products.length} Collected` : 'Not Collected',
       detail:
         products.length > 0
-          ? `${products.length} normalized product records stored.`
+          ? `${products.length} normalized product records with side-by-side comparison.`
           : 'No SKU catalog data collected yet.',
     },
     {
       name: 'Price Intelligence',
       route: '/pricing',
       status: jobs.some((j) => j.prices_recorded > 0) ? 'Active' : 'Not Collected',
-      detail: 'Regional price observations preserving original source currency.',
+      detail: 'Statistical pricing benchmarks, FX conversion, and normalized historical index.',
     },
     {
-      name: 'Competitor Discovery',
+      name: 'Competitor Benchmarking',
       route: '/competitors',
-      status: 'Phase 3+',
-      detail: 'Autonomous AI competitor discovery belongs to later phases.',
+      status: competitors.length > 0 ? `${competitors.length} Tracked` : 'Ready',
+      detail:
+        competitors.length > 0
+          ? `${competitors.length} evidence-backed competitor(s) benchmarked.`
+          : 'Autonomous competitor discovery runs in the Research Workspace.',
     },
     {
-      name: 'Review Intelligence',
-      route: '/reviews',
-      status: 'Phase 3+',
-      detail: 'Customer review sentiment analysis belongs to later phases.',
+      name: 'Market Opportunities',
+      route: '/opportunities',
+      status: opportunities.length > 0 ? `${opportunities.length} Signals` : 'Ready',
+      detail:
+        opportunities.length > 0
+          ? `${opportunities.length} deterministic price, feature, availability, or regional gap(s).`
+          : 'Deterministic opportunity scanning across collected catalogs and reviews.',
     },
     {
-      name: 'AI Insights',
+      name: 'Review & AI Insights',
       route: '/insights',
-      status: 'Phase 3+',
-      detail: 'Autonomous market intelligence synthesis belongs to later phases.',
+      status: insights.length > 0 ? `${insights.length} Briefs` : executions.length > 0 ? 'Ready' : 'Source-Gated',
+      detail:
+        insights.length > 0
+          ? `${insights.length} evidence-grounded market intelligence brief(s) published.`
+          : 'Synthesizes verified reviews & competitive metrics without fabricating data.',
     },
   ]
 
@@ -150,6 +187,91 @@ export function DashboardOverviewModule() {
           icon={Activity}
         />
       </div>
+
+      {dq && (
+        <Card>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <div>
+                <CardTitle>Intelligence Coverage & Trust Overview</CardTitle>
+                <CardDescription>
+                  Measured observation freshness, metadata completeness, match confidence, and
+                  source reliability
+                </CardDescription>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge
+                variant={
+                  dq.trust_tier === 'high'
+                    ? 'success'
+                    : dq.trust_tier === 'moderate'
+                      ? 'warning'
+                      : 'muted'
+                }
+              >
+                Trust: {dq.trust_tier.toUpperCase()} ({(Number(dq.overall_trust_score) * 100).toFixed(0)}%)
+              </Badge>
+              {activeOrganization && canMutate && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={refreshAnalytics.isPending}
+                  onClick={() =>
+                    refreshAnalytics.mutate({ organizationId: activeOrganization.id })
+                  }
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {refreshAnalytics.isPending ? 'Refreshing...' : 'Refresh Analytics'}
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="rounded-md border border-border bg-[#0d1524] p-3">
+                <p className="text-[11px] text-slate-400">Source Reliability</p>
+                <p className="mt-1 font-mono text-sm font-semibold text-slate-100">
+                  {(Number(dq.components?.source_reliability ?? 0) * 100).toFixed(0)}%
+                </p>
+              </div>
+              <div className="rounded-md border border-border bg-[#0d1524] p-3">
+                <p className="text-[11px] text-slate-400">Freshness Ratio</p>
+                <p className="mt-1 font-mono text-sm font-semibold text-slate-100">
+                  {(Number(dq.components?.observation_freshness ?? 0) * 100).toFixed(0)}% (
+                  {dq.freshness_breakdown?.fresh ?? 0} fresh / {dq.freshness_breakdown?.stale ?? 0}{' '}
+                  stale)
+                </p>
+              </div>
+              <div className="rounded-md border border-border bg-[#0d1524] p-3">
+                <p className="text-[11px] text-slate-400">Metadata Completeness</p>
+                <p className="mt-1 font-mono text-sm font-semibold text-slate-100">
+                  {(Number(dq.components?.metadata_completeness ?? 0) * 100).toFixed(0)}%
+                </p>
+              </div>
+              <div className="rounded-md border border-border bg-[#0d1524] p-3">
+                <p className="text-[11px] text-slate-400">Match Confidence</p>
+                <p className="mt-1 font-mono text-sm font-semibold text-slate-100">
+                  {(Number(dq.components?.match_confidence ?? 0) * 100).toFixed(0)}% (
+                  {dq.observation_counts?.product_matches_validated ?? 0} verified)
+                </p>
+              </div>
+              <div className="rounded-md border border-border bg-[#0d1524] p-3">
+                <p className="text-[11px] text-slate-400">Missing Specs / Prices</p>
+                <p className="mt-1 font-mono text-sm font-semibold text-amber-300">
+                  {dq.missing_information?.missing_specifications ?? 0} specs ·{' '}
+                  {dq.missing_information?.missing_price ?? 0} prices
+                </p>
+              </div>
+            </div>
+            {dq.methodology && (
+              <p className="text-[11px] text-slate-500">Methodology: {dq.methodology}</p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -291,11 +413,11 @@ export function DashboardOverviewModule() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-blue-400" aria-hidden="true" />
-            <CardTitle>Intelligence Acquisition Status</CardTitle>
+            <CardTitle>Intelligence Pipeline Status</CardTitle>
           </div>
           <CardDescription>
-            Phase 2 supports data sources, collection jobs, product extraction, and historical price
-            observations.
+            End-to-end coverage spanning acquisition, autonomous research, and competitive
+            analytics
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -51,7 +51,9 @@ export function SourcesModule() {
             <CardTitle>Permitted Data Source Connectors</CardTitle>
           </div>
           <CardDescription>
-            Authorized APIs and structured feeds registered for Phase 2 data collection
+            Authorized APIs and structured feeds registered for data acquisition (note: 4 active
+            target country profiles do not equate to comprehensive global retail coverage; see
+            per-connector scope below)
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">

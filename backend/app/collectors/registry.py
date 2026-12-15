@@ -1,8 +1,10 @@
 """Source connector registry and default connector wiring."""
 
 from app.collectors.sources.base_source import BaseSource
+from app.collectors.sources.merchant_product_feed import MerchantProductFeedSource
 from app.collectors.sources.open_food_facts import OpenFoodFactsSource
 from app.collectors.sources.permitted_jsonld import PermittedJsonLdSource
+from app.collectors.sources.shopify_catalog import ShopifyPublicCatalogSource
 from app.core.exceptions import NotFoundError
 
 
@@ -35,8 +37,10 @@ class SourceRegistry:
 
 
 def build_default_registry() -> SourceRegistry:
-    """Construct the default source registry with Phase 2 approved connectors."""
+    """Construct the default source registry with authorized connectors."""
     registry = SourceRegistry()
     registry.register(OpenFoodFactsSource())
     registry.register(PermittedJsonLdSource())
+    registry.register(MerchantProductFeedSource())
+    registry.register(ShopifyPublicCatalogSource())
     return registry

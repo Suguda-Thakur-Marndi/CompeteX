@@ -55,6 +55,7 @@ import {
   useUpdateProject,
 } from '@/hooks/useProjects'
 import { formatTimestamp } from '@/lib/utils'
+import { AutonomousResearchPanel } from '@/modules/research/AutonomousResearchPanel'
 import type { CollectionMethod } from '@/types/collection'
 import type { ProjectStatus } from '@/types/project'
 
@@ -176,6 +177,8 @@ export function ResearchWorkspaceModule() {
 
   return (
     <div className="space-y-8">
+      <AutonomousResearchPanel />
+
       <Card>
         <CardHeader>
           <CardTitle>Initiate Data Collection</CardTitle>

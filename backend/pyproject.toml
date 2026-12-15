@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "competex-backend"
-version = "0.2.0"
-description = "CompeteX AI Phase 2 Data Acquisition Infrastructure"
+version = "0.3.0"
+description = "CompeteX AI Phase 3 Autonomous Multi-Agent Research Engine"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",
@@ -21,6 +21,13 @@ dependencies = [
     "httpx>=0.28.0,<1.0.0",
     "beautifulsoup4>=4.12.0,<5.0.0",
     "playwright>=1.49.0,<2.0.0",
+    "langgraph>=1.3.0,<2.0.0",
+    "langgraph-checkpoint-postgres>=3.0.0,<4.0.0",
+    "psycopg[binary]>=3.2.0,<4.0.0",
+    "psycopg-pool>=3.2.0,<4.0.0",
+    "langchain-core>=1.0.0,<2.0.0",
+    "langchain-google-genai>=4.0.0,<5.0.0",
+    "langchain-openai>=1.0.0,<2.0.0",
 ]
 
 [project.optional-dependencies]

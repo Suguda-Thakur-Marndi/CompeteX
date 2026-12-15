@@ -1,18 +1,23 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
+  Bell,
+  BellRing,
   Building2,
   Compass,
   Database,
   DollarSign,
   FlaskConical,
+  GitCommitHorizontal,
   Globe,
   History,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   MessageSquareText,
   Package,
   Radar,
+  Radio,
   Settings,
   Sparkles,
 } from 'lucide-react'
@@ -63,17 +68,32 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Product Intelligence', to: '/products', icon: Package },
       { label: 'Price Intelligence', to: '/pricing', icon: DollarSign },
       { label: 'Review Intelligence', to: '/reviews', icon: MessageSquareText },
+      { label: 'Market Opportunities', to: '/opportunities', icon: Lightbulb },
       { label: 'Global Markets', to: '/markets', icon: Globe },
       { label: 'AI Insights', to: '/insights', icon: Sparkles },
     ],
   },
   {
+    title: 'Monitoring & Alerts',
+    items: [
+      { label: 'Monitoring Center', to: '/monitoring', icon: Radio },
+      { label: 'Change Intelligence', to: '/changes', icon: GitCommitHorizontal },
+      { label: 'Alert Center', to: '/alerts', icon: BellRing },
+    ],
+  },
+  {
     title: 'Administration',
-    items: [{ label: 'Settings', to: '/settings', icon: Settings }],
+    items: [
+      { label: 'Settings', to: '/settings', icon: Settings },
+      { label: 'Notifications', to: '/settings/notifications', icon: Bell },
+    ],
   },
 ]
 
 function getRouteLabel(pathname: string): string {
+  if (pathname.startsWith('/monitoring/')) {
+    return 'Monitoring Details'
+  }
   for (const group of NAV_GROUPS) {
     const match = group.items.find((item) => item.to === pathname)
     if (match) {
@@ -99,7 +119,7 @@ function SidebarNav() {
               CompeteX AI
             </p>
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-              Phase 1 · Foundation
+              Phase 5 · Continuous Intel
             </p>
           </div>
         )}

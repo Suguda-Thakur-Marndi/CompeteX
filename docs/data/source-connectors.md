@@ -29,4 +29,14 @@ All connectors implement `backend/app/collectors/sources/base_source.py` and reg
 ### 2. `permitted_jsonld` — Permitted Structured Webpage (JSON-LD)
 - **Type:** `feed` (`CollectionMethod.HTTP` or `CollectionMethod.BROWSER` via Playwright)
 - **Permissions:** Runs only against explicit caller-supplied `target_url` values where automated access is permitted. Never performs CAPTCHA bypass, login bypass, or stealth evasion.
-- **Capabilities:** Extracts Schema.org `Product`, `Offer`, `AggregateOffer`, `@graph` JSON-LD blocks, and explicit OpenGraph product tags.
+- **Capabilities:** Extracts Schema.org `Product`, `Offer`, `AggregateOffer`, `@graph` JSON-LD blocks, `featureList`, `warranty`, `review[]`, `aggregateRating`, and explicit OpenGraph product tags.
+
+### 3. `merchant_product_feed` — Merchant Product Catalog Feed (XML / DataFeed JSON)
+- **Type:** `feed` (`CollectionMethod.HTTP`)
+- **Permissions:** Reads caller-supplied permitted RSS 2.0 / Atom Google Merchant feeds (`xmlns:g="http://base.google.com/ns/1.0"`) and Schema.org `DataFeed` JSON catalogs. Uses hardened XML parsing with DTD/network entities disallowed.
+- **Capabilities:** Extracts product ID/SKU, title, brand, GTIN, MPN, list `price` and discounted `sale_price` in native currency, availability, shipping descriptions, specs, and canonical URLs.
+
+### 4. `shopify_public_catalog` — Official Shopify Public Catalog (`/products.json`)
+- **Type:** `api` (`CollectionMethod.API` / `CollectionMethod.HTTP`)
+- **Permissions:** Reads public Shopify storefront `/products.json` feeds at a conservative rate limit (`20` req/min) where public access is permitted; refuses password-gated storefronts and backs off cleanly on HTTP `429`.
+- **Capabilities:** Extracts normalized products, `ExtractedVariantCandidate` variant rows (`sku`, `price`, `compare_at_price`, option combinations, `in_stock`), product images, tags, and vendor/brand metadata.

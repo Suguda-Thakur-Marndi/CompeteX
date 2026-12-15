@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Boxes, ExternalLink, Package, Search, Tag } from 'lucide-react'
+import { Boxes, ExternalLink, GitCompare, Package, Search, Tag } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { StatCard } from '@/components/StatCard'
 import { ErrorBanner, LoadingState } from '@/components/StatePanels'
 import { DataQualityBadge } from '@/components/StatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -31,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useProductComparisons } from '@/hooks/useAnalytics'
 import { useAuth } from '@/hooks/useAuth'
 import { useProductDetail, useProducts } from '@/hooks/useCollections'
 import { useMarkets } from '@/hooks/useMarkets'
@@ -46,6 +47,7 @@ export function ProductsModule() {
   const [selectedMarketId, setSelectedMarketId] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null)
+  const [compareIds, setCompareIds] = useState<string[]>([])
 
   const productsQuery = useProducts({
     organizationId: activeOrganization?.id,
@@ -54,6 +56,10 @@ export function ProductsModule() {
     search: searchTerm.trim() || undefined,
   })
   const productDetailQuery = useProductDetail(selectedProductId)
+  const comparisonQuery = useProductComparisons({
+    organizationId: activeOrganization?.id,
+    productIds: compareIds.length >= 2 ? compareIds : undefined,
+  })
 
   if (productsQuery.isLoading) {
     return <LoadingState label="Loading collected product intelligence..." />
@@ -73,6 +79,19 @@ export function ProductsModule() {
   const products = productsQuery.data ?? []
   const uniqueBrands = new Set(products.map((p) => p.brand).filter(Boolean)).size
   const uniqueCategories = new Set(products.map((p) => p.category).filter(Boolean)).size
+  const comparisons = Array.isArray(comparisonQuery.data?.comparisons)
+    ? comparisonQuery.data.comparisons
+    : []
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : prev.length < 4
+          ? [...prev, id]
+          : prev,
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -137,6 +156,17 @@ export function ProductsModule() {
             ))}
           </SelectContent>
         </Select>
+
+        {compareIds.length > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setCompareIds([])}
+          >
+            Clear Compare ({compareIds.length}/4)
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -173,6 +203,7 @@ export function ProductsModule() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Compare</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead>Brand</TableHead>
                   <TableHead>Market</TableHead>
@@ -183,49 +214,142 @@ export function ProductsModule() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {products.map((product) => (
-                  <TableRow key={product.id}>
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <p className="font-medium text-slate-100">{product.title}</p>
-                        <p className="font-mono text-[11px] text-slate-400">
-                          {product.gtin || product.sku || product.external_id}
-                          {product.source_key ? ` · ${product.source_key}` : ''}
-                        </p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-slate-300">{product.brand || '—'}</TableCell>
-                    <TableCell className="font-mono text-xs text-slate-300">
-                      {product.market_code || '—'}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-slate-200 tabular-nums">
-                      {product.latest_price
-                        ? `${Number(product.latest_price.price_amount).toFixed(2)} ${product.latest_price.currency_code}`
-                        : '—'}
-                    </TableCell>
-                    <TableCell>
-                      <DataQualityBadge status={product.data_quality_status} />
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-slate-400 tabular-nums">
-                      {formatTimestamp(product.collected_at)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setSelectedProductId(product.id)}
-                      >
-                        Inspect
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {products.map((product) => {
+                  const selectedForCompare = compareIds.includes(product.id)
+                  return (
+                    <TableRow key={product.id}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          aria-label={`Compare ${product.title}`}
+                          checked={selectedForCompare}
+                          onChange={() => toggleCompare(product.id)}
+                          className="h-4 w-4 rounded border-border bg-[#0d1524] accent-blue-500"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <div className="space-y-0.5">
+                          <p className="font-medium text-slate-100">{product.title}</p>
+                          <p className="font-mono text-[11px] text-slate-400">
+                            {product.gtin || product.sku || product.external_id}
+                            {product.source_key ? ` · ${product.source_key}` : ''}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-slate-300">{product.brand || '—'}</TableCell>
+                      <TableCell className="font-mono text-xs text-slate-300">
+                        {product.market_code || '—'}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-slate-200 tabular-nums">
+                        {product.latest_price
+                          ? `${Number(product.latest_price.price_amount).toFixed(2)} ${product.latest_price.currency_code}`
+                          : '—'}
+                      </TableCell>
+                      <TableCell>
+                        <DataQualityBadge status={product.data_quality_status} />
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-slate-400 tabular-nums">
+                        {formatTimestamp(product.collected_at)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSelectedProductId(product.id)}
+                        >
+                          Inspect
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
           )}
         </CardContent>
       </Card>
+
+      {comparisons.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <GitCompare className="h-4 w-4 text-blue-400" aria-hidden="true" />
+              <CardTitle>Side-by-Side Product Feature Comparison</CardTitle>
+            </div>
+            <CardDescription>
+              Aligned over{' '}
+              {comparisons[0].comparison_basis === 'explicit_selection'
+                ? 'selected products'
+                : 'validated GTIN/SKU product matches'}{' '}
+              — missing specifications are flagged explicitly without guessing
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {comparisons.map((group) => (
+              <div key={group.comparison_key} className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-slate-100">{group.title}</p>
+                  <Badge variant="muted">{group.comparison_basis}</Badge>
+                </div>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Attribute</TableHead>
+                      <TableHead>Status</TableHead>
+                      {group.products.map((gp) => (
+                        <TableHead key={gp.product_id}>
+                          <div>
+                            <p className="text-slate-100">{gp.title}</p>
+                            <p className="font-mono text-[10px] text-slate-400">
+                              {gp.competitor_name || gp.brand || '—'} ·{' '}
+                              {gp.latest_price
+                                ? `${Number(gp.latest_price.price_amount).toFixed(2)} ${gp.latest_price.currency_code}`
+                                : 'No price'}
+                            </p>
+                          </div>
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {group.attribute_rows.map((row) => (
+                      <TableRow key={row.attribute_key}>
+                        <TableCell className="font-medium text-slate-200">{row.label}</TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={
+                              row.status === 'shared'
+                                ? 'success'
+                                : row.status === 'differs'
+                                  ? 'default'
+                                  : 'warning'
+                            }
+                          >
+                            {row.status}
+                          </Badge>
+                        </TableCell>
+                        {group.products.map((gp) => {
+                          const rawVal = row.values_by_product[gp.product_id]
+                          const isMissing = rawVal === 'missing' || rawVal === null || rawVal === undefined
+                          return (
+                            <TableCell
+                              key={`${row.attribute_key}-${gp.product_id}`}
+                              className={`text-xs ${isMissing ? 'font-mono text-amber-300' : 'text-slate-300'}`}
+                            >
+                              {Array.isArray(rawVal) ? rawVal.join(', ') : String(rawVal)}
+                            </TableCell>
+                          )
+                        })}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog
         open={Boolean(selectedProductId)}

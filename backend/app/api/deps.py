@@ -12,7 +12,9 @@ from app.core.exceptions import AuthenticationError
 from app.core.security import decode_access_token
 from app.database.session import get_db_session, get_redis_client
 from app.jobs.manager import JobManager, get_job_manager
+from app.jobs.research_manager import ResearchExecutionManager, get_research_manager
 from app.models.user import User
+from app.monitoring.manager import MonitoringManager, get_monitoring_manager
 from app.repositories.user import UserRepository
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -51,3 +53,5 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
 RedisClient = Annotated[Redis, Depends(get_redis)]
 JobManagerDep = Annotated[JobManager, Depends(get_job_manager)]
+ResearchManagerDep = Annotated[ResearchExecutionManager, Depends(get_research_manager)]
+MonitoringManagerDep = Annotated[MonitoringManager, Depends(get_monitoring_manager)]

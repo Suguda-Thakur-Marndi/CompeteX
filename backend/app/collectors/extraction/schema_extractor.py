@@ -111,6 +111,20 @@ class SchemaExtractor:
             node.get("gtin"),
         )
         specifications = self._extract_additional_properties(node.get("additionalProperty"))
+        feature_list = node.get("featureList")
+        if feature_list and "features" not in specifications:
+            specifications["features"] = feature_list
+        warranty = node.get("warranty") or node.get("warrantyPromise")
+        if warranty and "warranty" not in specifications:
+            if isinstance(warranty, dict):
+                w_desc = warranty.get("description") or warranty.get("name")
+                dur = warranty.get("durationOfWarranty")
+                if isinstance(dur, dict) and dur.get("value"):
+                    specifications["warranty"] = f"{dur['value']} {dur.get('unitCode', '')}".strip()
+                elif w_desc:
+                    specifications["warranty"] = str(w_desc).strip()
+            elif isinstance(warranty, str) and warranty.strip():
+                specifications["warranty"] = warranty.strip()
         offers = self._extract_offers(node.get("offers"), fallback_url=page_url)
 
         availability: str | None = None
