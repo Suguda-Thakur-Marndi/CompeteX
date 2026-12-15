@@ -2,7 +2,7 @@
 
 import json
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -131,6 +131,27 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     smtp_timeout_seconds: float = 10.0
     notification_max_retries: int = 3
+
+    @field_validator(
+        "llm_model",
+        "gemini_api_key",
+        "google_api_key",
+        "openai_api_key",
+        "llm_input_cost_per_1m_tokens",
+        "llm_output_cost_per_1m_tokens",
+        "agent_default_max_cost_usd",
+        "smtp_host",
+        "smtp_username",
+        "smtp_password",
+        "smtp_from_email",
+        mode="before",
+    )
+    @classmethod
+    def coerce_empty_str_to_none(cls, value: Any) -> Any:
+        """Convert blank Docker Compose / .env defaults (`''`) to None cleanly."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("jwt_secret_key")
     @classmethod

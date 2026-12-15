@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -24,6 +25,14 @@ from app.core.exceptions import AppError
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+
+_SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_\-\*]{4,}|AIza[A-Za-z0-9_\-]{6,}|Bearer\s+\S+)")
+
+
+def _sanitize_error_message(message: str) -> str:
+    """Mask API key fragments or bearer tokens that SDK exceptions sometimes echo."""
+    return _SECRET_RE.sub("***REDACTED***", message)
 
 
 class ModelProviderError(AppError):
@@ -238,7 +247,8 @@ class LangChainModelProvider(BaseModelProvider):
             except Exception as exc:
                 retryable = self._is_retryable_exception(exc)
                 last_error = ModelProviderError(
-                    f"Model call failed ({type(exc).__name__}): {exc}",
+                    f"Model call failed ({type(exc).__name__}): "
+                    f"{_sanitize_error_message(str(exc))}",
                     code="MODEL_INVOCATION_ERROR",
                     status_code=502,
                     retryable=retryable,

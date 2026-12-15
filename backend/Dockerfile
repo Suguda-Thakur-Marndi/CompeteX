@@ -10,7 +10,14 @@ COPY pyproject.toml ./
 COPY app ./app
 RUN pip install --upgrade pip && pip install ".[dev]"
 
-RUN playwright install --with-deps chromium
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; \
+    fi \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY alembic.ini ./
 COPY alembic ./alembic

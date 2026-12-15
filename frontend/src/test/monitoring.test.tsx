@@ -151,6 +151,9 @@ function buildMonitoringMockFetch(spies?: {
       })
     }
     if (url.includes('/monitoring') && method === 'POST') {
+      const parsed = JSON.parse(String(init?.body ?? 'null'))
+      expect(typeof parsed).toBe('object')
+      expect(parsed).not.toBeNull()
       spies?.createMonitor?.()
       return jsonResponse(
         {
@@ -306,6 +309,9 @@ function buildMonitoringMockFetch(spies?: {
       })
     }
     if (url.includes('/notifications/preferences') && method === 'PATCH') {
+      const parsed = JSON.parse(String(init?.body ?? 'null'))
+      expect(typeof parsed).toBe('object')
+      expect(parsed).not.toBeNull()
       spies?.savePrefs?.()
       return jsonResponse({
         organization_id: 'org-1',

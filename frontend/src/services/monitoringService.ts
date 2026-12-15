@@ -44,7 +44,7 @@ export const monitoringService = {
   createConfig(payload: MonitoringConfigCreate): Promise<MonitoringConfig> {
     return apiRequest<MonitoringConfig>('/monitoring', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: payload,
     })
   },
 
@@ -54,7 +54,7 @@ export const monitoringService = {
   ): Promise<MonitoringConfig> {
     return apiRequest<MonitoringConfig>(`/monitoring/${monitoringId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: payload,
     })
   },
 
@@ -127,7 +127,7 @@ export const monitoringService = {
   resolveAlert(alertId: string, resolutionNote?: string): Promise<AlertEvent> {
     return apiRequest<AlertEvent>(`/alerts/${alertId}/resolve`, {
       method: 'POST',
-      body: JSON.stringify({ resolution_note: resolutionNote || null }),
+      body: { resolution_note: resolutionNote || null },
     })
   },
 
@@ -139,7 +139,7 @@ export const monitoringService = {
   createAlertRule(payload: AlertRuleCreate): Promise<AlertRule> {
     return apiRequest<AlertRule>('/alerts/rules', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: payload,
     })
   },
 
@@ -170,7 +170,7 @@ export const monitoringService = {
   ): Promise<NotificationPreference> {
     return apiRequest<NotificationPreference>('/notifications/preferences', {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: payload,
     })
   },
 

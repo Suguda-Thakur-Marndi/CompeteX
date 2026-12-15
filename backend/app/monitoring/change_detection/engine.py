@@ -344,18 +344,37 @@ class ChangeDetectionEngine:
             stmt = stmt.where(Product.market_id == config.market_id)
 
         targets = [str(t).strip() for t in (config.target_identifiers or []) if str(t).strip()]
+        prod_uuids = _safe_uuids(targets)
+        non_uuid_targets = [t for t in targets if t not in {str(u) for u in prod_uuids}]
+
         if config.target_type == "product" and targets:
-            prod_uuids = _safe_uuids(targets)
-            if prod_uuids:
+            if prod_uuids and non_uuid_targets:
+                stmt = stmt.where(
+                    Product.id.in_(prod_uuids)
+                    | Product.gtin.in_(non_uuid_targets)
+                    | Product.external_id.in_(non_uuid_targets)
+                    | Product.source_url.in_(non_uuid_targets)
+                    | Product.product_url.in_(non_uuid_targets)
+                )
+            elif prod_uuids:
                 stmt = stmt.where(Product.id.in_(prod_uuids))
-        elif config.target_type == "competitor" and targets:
-            comp_uuids = _safe_uuids(targets)
-            if comp_uuids:
-                stmt = stmt.where(Product.competitor_id.in_(comp_uuids))
-        elif config.target_type == "product_match" and targets:
-            prod_uuids = _safe_uuids(targets)
-            if prod_uuids:
-                stmt = stmt.where(Product.id.in_(prod_uuids))
+            elif non_uuid_targets:
+                stmt = stmt.where(
+                    Product.gtin.in_(non_uuid_targets)
+                    | Product.external_id.in_(non_uuid_targets)
+                    | Product.source_url.in_(non_uuid_targets)
+                    | Product.product_url.in_(non_uuid_targets)
+                )
+        elif config.target_type == "competitor" and prod_uuids:
+            stmt = stmt.where(Product.competitor_id.in_(prod_uuids))
+        elif config.target_type == "product_match" and prod_uuids:
+            stmt = stmt.where(Product.id.in_(prod_uuids))
+        elif config.target_type == "source_catalog" and targets and non_uuid_targets:
+            stmt = stmt.where(
+                Product.source_url.in_(non_uuid_targets)
+                | Product.product_url.in_(non_uuid_targets)
+                | Product.external_id.in_(non_uuid_targets)
+            )
 
         return list((await session.execute(stmt)).scalars().all())
 

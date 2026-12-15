@@ -30,6 +30,8 @@ from app.models.monitoring import (
     MonitoringExecutionStatus,
     MonitoringFrequency,
 )
+from app.models.price_observation import PriceObservation  # noqa: F401
+from app.models.product import Product
 from app.models.research_source import ResearchSource
 from app.monitoring.alerts.engine import AlertEngine
 from app.monitoring.change_detection.engine import ChangeDetectionEngine
@@ -42,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 REDIS_MONITORING_QUEUE_KEY = "competex:monitoring_jobs"
 REDIS_MONITORING_CANCEL_PREFIX = "competex:monitoring_cancel:"
+REDIS_MONITORING_HB_PREFIX = "competex:monitoring_hb:"
 
 
 class MonitoringManager:
@@ -81,6 +84,7 @@ class MonitoringManager:
         if not self.settings.monitoring_worker_enabled or self._worker_task is not None:
             return
         self._stop_event.clear()
+        await self.publish_heartbeat()
         await self.recover_unfinished_executions()
         self._worker_task = asyncio.create_task(
             self._worker_loop(),
@@ -105,11 +109,41 @@ class MonitoringManager:
             task.cancel()
         if self._active_tasks:
             await asyncio.gather(*self._active_tasks, return_exceptions=True)
+        await self._clear_heartbeat()
+
+    async def publish_heartbeat(self) -> None:
+        """Advertise live worker liveness in Redis so peers do not steal active leases."""
+        if self.redis_client is not None:
+            with contextlib.suppress(RedisError, OSError):
+                await self.redis_client.setex(
+                    f"{REDIS_MONITORING_HB_PREFIX}{self.worker_id}",
+                    60,
+                    "alive",
+                )
+
+    async def _clear_heartbeat(self) -> None:
+        if self.redis_client is not None:
+            with contextlib.suppress(RedisError, OSError):
+                await self.redis_client.delete(f"{REDIS_MONITORING_HB_PREFIX}{self.worker_id}")
+
+    async def _is_peer_alive(self, worker_id: str) -> bool:
+        if self.redis_client is None:
+            return False
+        try:
+            return bool(await self.redis_client.exists(f"{REDIS_MONITORING_HB_PREFIX}{worker_id}"))
+        except (RedisError, OSError):
+            return True
 
     async def recover_unfinished_executions(self) -> int:
-        """Re-queue monitoring executions interrupted across restarts and release stale locks."""
+        """Re-queue interrupted monitoring runs without stealing unexpired peer leases."""
         now = datetime.now(UTC)
         recovered = 0
+        queued_in_redis: set[str] = set()
+        if self.redis_client is not None:
+            with contextlib.suppress(RedisError, OSError):
+                raw_items = await self.redis_client.lrange(REDIS_MONITORING_QUEUE_KEY, 0, -1)
+                queued_in_redis = {str(item) for item in raw_items}
+
         async with self.session_factory() as session:
             stmt = select(MonitoringExecution).where(
                 MonitoringExecution.status.in_(
@@ -122,6 +156,26 @@ class MonitoringManager:
             rows = list((await session.execute(stmt)).scalars().all())
             for exec_row in rows:
                 cfg = await session.get(MonitoringConfiguration, exec_row.monitoring_config_id)
+                lease_active = (
+                    cfg is not None
+                    and cfg.lock_owner is not None
+                    and not cfg.lock_owner.startswith("queued:")
+                    and cfg.lock_owner != self.worker_id
+                    and cfg.lock_expires_at is not None
+                    and cfg.lock_expires_at > now
+                    and await self._is_peer_alive(cfg.lock_owner)
+                )
+                if exec_row.status == MonitoringExecutionStatus.RUNNING.value and lease_active:
+                    # Active lease still held by another live API instance; do not preempt it.
+                    continue
+
+                if (
+                    exec_row.status == MonitoringExecutionStatus.QUEUED.value
+                    and str(exec_row.id) in queued_in_redis
+                    and (cfg is None or cfg.lock_expires_at is None or cfg.lock_expires_at > now)
+                ):
+                    continue
+
                 if exec_row.attempts < exec_row.max_attempts:
                     exec_row.status = MonitoringExecutionStatus.QUEUED.value
                     exec_row.trigger_mode = "recovery"
@@ -189,14 +243,6 @@ class MonitoringManager:
                 if await self._has_active_execution(session, cfg.id):
                     continue
 
-                cfg.lock_owner = self.worker_id
-                cfg.locked_at = ref_now
-                cfg.lock_expires_at = lock_exp
-                cfg.next_run_at = compute_next_run_at(
-                    cfg.frequency,
-                    now=ref_now,
-                    min_interval_minutes=self.settings.monitoring_min_interval_minutes,
-                )
                 exec_row = MonitoringExecution(
                     id=uuid4(),
                     organization_id=cfg.organization_id,
@@ -207,6 +253,15 @@ class MonitoringManager:
                 )
                 session.add(exec_row)
                 await session.flush()
+                # Tag lock with execution UUID so any live worker popping Redis can claim it cleanly
+                cfg.lock_owner = f"queued:{exec_row.id}"
+                cfg.locked_at = ref_now
+                cfg.lock_expires_at = lock_exp
+                cfg.next_run_at = compute_next_run_at(
+                    cfg.frequency,
+                    now=ref_now,
+                    min_interval_minutes=self.settings.monitoring_min_interval_minutes,
+                )
                 await self._push_to_queues(exec_row.id)
                 queued_count += 1
             await session.commit()
@@ -274,7 +329,7 @@ class MonitoringManager:
             exec_row = await session.get(MonitoringExecution, execution_id)
             if exec_row is None:
                 return None
-            if exec_row.status == MonitoringExecutionStatus.CANCELLED.value:
+            if exec_row.status != MonitoringExecutionStatus.QUEUED.value:
                 return exec_row
 
             cfg = await session.get(MonitoringConfiguration, exec_row.monitoring_config_id)
@@ -295,6 +350,7 @@ class MonitoringManager:
                     (
                         MonitoringConfiguration.lock_owner.is_(None)
                         | (MonitoringConfiguration.lock_owner == self.worker_id)
+                        | (MonitoringConfiguration.lock_owner == f"queued:{execution_id}")
                         | (MonitoringConfiguration.lock_expires_at < now)
                     ),
                 )
@@ -328,6 +384,19 @@ class MonitoringManager:
                 if exec_row is not None:
                     exec_row.status = MonitoringExecutionStatus.FAILED.value
                     exec_row.error_summary = f"Monitoring execution timed out after {timeout_sec}s"
+                    exec_row.completed_at = datetime.now(UTC)
+                    cfg = await session.get(MonitoringConfiguration, exec_row.monitoring_config_id)
+                    if cfg is not None:
+                        cfg.last_run_at = datetime.now(UTC)
+                        cfg.last_error_summary = exec_row.error_summary
+                    await session.commit()
+        except Exception as exc:
+            logger.exception("Monitoring execution failed execution_id=%s", execution_id)
+            async with self.session_factory() as session:
+                exec_row = await session.get(MonitoringExecution, execution_id)
+                if exec_row is not None:
+                    exec_row.status = MonitoringExecutionStatus.FAILED.value
+                    exec_row.error_summary = f"{type(exc).__name__}: {str(exc)[:400]}"
                     exec_row.completed_at = datetime.now(UTC)
                     cfg = await session.get(MonitoringConfiguration, exec_row.monitoring_config_id)
                     if cfg is not None:
@@ -373,12 +442,10 @@ class MonitoringManager:
             source_health: dict[str, str] = {}
             collection_attempted = False
 
-            url_targets = [
-                str(t).strip()
-                for t in (cfg.target_identifiers or [])
-                if is_valid_http_url(str(t).strip())
-            ]
-            if cfg.selected_sources and url_targets:
+            raw_targets = [str(t).strip() for t in (cfg.target_identifiers or []) if str(t).strip()]
+            url_targets = [t for t in raw_targets if is_valid_http_url(t)]
+            query_targets = [t for t in raw_targets if not is_valid_http_url(t)]
+            if cfg.selected_sources and raw_targets:
                 sources_rows = list(
                     (
                         await session.execute(
@@ -392,7 +459,25 @@ class MonitoringManager:
                     .all()
                 )
                 for src in sources_rows:
-                    for url in url_targets[:5]:
+                    targets_for_source: list[tuple[str | None, str | None]] = []
+                    if src.source_type == "api":
+                        if url_targets:
+                            targets_for_source.extend((u, None) for u in url_targets[:5])
+                        for q in query_targets[:5]:
+                            resolved_query = q
+                            try:
+                                prod_obj = await session.get(Product, UUID(q))
+                                if prod_obj is not None:
+                                    resolved_query = (
+                                        prod_obj.gtin or prod_obj.external_id or prod_obj.title
+                                    )
+                            except ValueError:
+                                pass
+                            targets_for_source.append((None, resolved_query))
+                    else:
+                        targets_for_source.extend((u, None) for u in url_targets[:5])
+
+                    for target_url, query_text in targets_for_source:
                         collection_attempted = True
                         method = "api" if src.source_type == "api" else "http"
                         job = CollectionJob(
@@ -400,7 +485,8 @@ class MonitoringManager:
                             market_id=cfg.market_id,
                             source_id=src.id,
                             created_by_id=cfg.created_by_id,
-                            target_url=url,
+                            target_url=target_url,
+                            query=query_text,
                             collection_method=method,
                             use_proxy=False,
                             max_items=25,
@@ -566,9 +652,13 @@ class MonitoringManager:
 
     async def _worker_loop(self) -> None:
         redis_retry_after = 0.0
+        last_hb = time.monotonic()
         while not self._stop_event.is_set():
             execution_id: UUID | None = None
             now = time.monotonic()
+            if now - last_hb >= 15.0:
+                await self.publish_heartbeat()
+                last_hb = now
             if self.redis_client is not None and now >= redis_retry_after:
                 try:
                     popped = await self.redis_client.blpop(REDIS_MONITORING_QUEUE_KEY, timeout=1)
