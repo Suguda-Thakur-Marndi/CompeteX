@@ -347,13 +347,100 @@ async def test_phase7_e2e_lifecycle_reproducibility_idempotency_exports_and_comp
     assert "Match Rival Desk Price" in pdf_txt
     assert "Page 1 of " in pdf_txt
 
-    # 7. Delete scenario cleanly returns 204
+    # 7. Deleting an executed scenario archives it while keeping historical runs & comparisons
     del_resp = await client.delete(
         f"/api/v1/simulations/scenarios/{sc2['id']}",
         headers=hdr_a,
         params={"organization_id": org_a},
     )
     assert del_resp.status_code == 204
+
+    active_list = (
+        await client.get(
+            "/api/v1/simulations/scenarios",
+            headers=hdr_a,
+            params={"organization_id": org_a},
+        )
+    ).json()
+    assert all(item["id"] != sc2["id"] for item in active_list["scenarios"])
+
+    arch_list = (
+        await client.get(
+            "/api/v1/simulations/scenarios",
+            headers=hdr_a,
+            params={"organization_id": org_a, "include_archived": True},
+        )
+    ).json()
+    arch_sc2 = next(item for item in arch_list["scenarios"] if item["id"] == sc2["id"])
+    assert arch_sc2["status"] == "archived"
+    assert arch_sc2["archived_at"] is not None
+
+    # Historical run, comparison rows, and PDF/JSON exports remain completely intact
+    run2_preserved = await client.get(
+        f"/api/v1/simulations/runs/{run2_id}",
+        headers=hdr_a,
+        params={"organization_id": org_a},
+    )
+    assert run2_preserved.status_code == 200
+    assert len(run2_preserved.json()["results"]) >= 2
+    assert (
+        await client.get(
+            f"/api/v1/simulations/runs/{run2_id}/export",
+            headers=hdr_a,
+            params={"organization_id": org_a, "format": "pdf"},
+        )
+    ).status_code == 200
+    cmp_preserved = await client.get(
+        f"/api/v1/simulations/comparisons/{cmp_id}",
+        headers=hdr_a,
+        params={"organization_id": org_a},
+    )
+    assert cmp_preserved.status_code == 200
+    assert len(cmp_preserved.json()["rows"]) == 2
+
+    # Archived scenarios reject edits and re-execution (409)
+    assert (
+        await client.patch(
+            f"/api/v1/simulations/scenarios/{sc2['id']}",
+            headers=hdr_a,
+            json={"name": "Mutate Archived"},
+        )
+    ).status_code == 409
+    assert (
+        await client.post(
+            f"/api/v1/simulations/scenarios/{sc2['id']}/run",
+            headers=hdr_a,
+            json={"organization_id": org_a},
+        )
+    ).status_code == 409
+
+    # Unused drafts with zero runs are removed cleanly without destroying any evidence
+    draft_resp = await client.post(
+        "/api/v1/simulations/scenarios",
+        headers=hdr_a,
+        json={
+            "organization_id": org_a,
+            "name": "Unused Draft Scenario",
+            "scenario_type": "pricing_adjustment",
+            "config_payload": {"pricing_mode": "manual", "proposed_price": "19.00"},
+        },
+    )
+    assert draft_resp.status_code == 201
+    draft_id = draft_resp.json()["id"]
+    assert (
+        await client.delete(
+            f"/api/v1/simulations/scenarios/{draft_id}",
+            headers=hdr_a,
+            params={"organization_id": org_a},
+        )
+    ).status_code == 204
+    assert (
+        await client.get(
+            f"/api/v1/simulations/scenarios/{draft_id}",
+            headers=hdr_a,
+            params={"organization_id": org_a},
+        )
+    ).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -455,6 +542,22 @@ async def test_phase7_historical_fx_strict_vs_prior_and_tenant_rbac_isolation(
     )
     assert strict_run.fx_provenance[0].conversion_status == "unavailable"
     assert "Missing FX conversion" in strict_run.warnings
+    assert strict_run.results[0].baseline_value is None
+
+    # Historical PriceObservation always uses its own observed_at date (2026-12-12)
+    future_override_attempt = await svc.run_scenario(
+        user_a,
+        scenario_id=sc.id,
+        payload=SimulationRunExecuteRequest(
+            organization_id=UUID(org_a),
+            target_currency="EUR",
+            effective_date=date(2026, 12, 17),
+            fx_fallback_policy="strict",
+            include_ai_interpretation=False,
+        ),
+    )
+    assert future_override_attempt.fx_provenance[0].conversion_status == "unavailable"
+    assert future_override_attempt.baseline_snapshot.observed_price_target_currency is None
 
     # Under explicit prior_available policy, conversion proceeds with full fallback attribution
     prior_run = await svc.run_scenario(

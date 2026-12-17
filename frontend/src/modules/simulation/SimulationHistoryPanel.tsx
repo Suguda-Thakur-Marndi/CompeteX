@@ -43,13 +43,14 @@ export function SimulationHistoryPanel({
   }
 
   return (
-    <div className="space-y-5">
-      <Card>
+    <div className="min-w-0 space-y-5">
+      <Card className="min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-base">Saved Scenarios ({scenarios.length})</CardTitle>
           <CardDescription>
             Re-run saved configurations against fresh observations without altering historical run
-            snapshots.
+            snapshots. Deleting an executed scenario safely archives it to preserve run &
+            comparison provenance.
           </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -116,7 +117,7 @@ export function SimulationHistoryPanel({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-base">Execution Run History ({runs.length})</CardTitle>
           <CardDescription>

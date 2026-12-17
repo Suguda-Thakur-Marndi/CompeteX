@@ -92,6 +92,7 @@ class SimulationScenarioOut(BaseModel):
     assumptions: list[SimulationAssumptionOut] = Field(default_factory=list)
     latest_run_id: UUID | None = None
     latest_run_status: SimulationRunStatus | None = None
+    archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

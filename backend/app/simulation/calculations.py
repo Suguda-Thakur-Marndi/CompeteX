@@ -134,9 +134,18 @@ def _resolve_baseline_price(
     assumptions: dict[str, SimulationAssumptionOut],
     config: dict[str, Any],
 ) -> tuple[Decimal | None, bool, str | None]:
-    obs_target = _d(baseline.observed_price_target_currency) or _d(baseline.observed_price)
+    obs_target = _d(baseline.observed_price_target_currency)
     if obs_target is not None:
         return obs_target, True, f"product:{baseline.product_id}"
+    same_or_native_currency = (
+        not baseline.target_currency
+        or not baseline.observed_currency
+        or baseline.target_currency.upper() == baseline.observed_currency.upper()
+    )
+    if same_or_native_currency:
+        obs_native = _d(baseline.observed_price)
+        if obs_native is not None:
+            return obs_native, True, f"product:{baseline.product_id}"
     user_base = _lookup_decimal(assumptions, config, "baseline_price") or _lookup_decimal(
         assumptions, config, "regular_price"
     )

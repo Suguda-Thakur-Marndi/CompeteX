@@ -202,6 +202,21 @@ def test_pricing_adjustment_and_missing_cost_decimal_precision() -> None:
     assert jpy_map["unit_gross_margin"].value_status == SimulationValueStatus.ASSUMPTION_BASED
     assert jpy_map["unit_gross_margin"].simulated_value == "551"
 
+    # Never mix unconverted USD baseline into EUR results when FX conversion is unavailable
+    fx_failed_baseline = _sample_baseline(observed_price="100.00", currency="USD")
+    fx_failed_baseline.target_currency = "EUR"
+    fx_failed_baseline.observed_price_target_currency = None
+    fx_failed_res = calculate_scenario_results(
+        scenario_type=SimulationScenarioType.PRICING_ADJUSTMENT,
+        config_payload={"pricing_mode": "manual", "proposed_price": "90.00"},
+        baseline=fx_failed_baseline,
+        assumptions=[],
+    )
+    fx_failed_map = {m.metric_key: m for m in fx_failed_res}
+    assert fx_failed_map["proposed_price"].currency == "EUR"
+    assert fx_failed_map["proposed_price"].baseline_value is None
+    assert fx_failed_map["proposed_price"].percentage_difference is None
+
 
 def test_discount_competitor_feature_market_positioning_and_custom_calculations() -> None:
     baseline = _sample_baseline(observed_price="80.00", currency="USD", peer_median="85.00")

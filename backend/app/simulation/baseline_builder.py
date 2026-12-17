@@ -160,7 +160,8 @@ class SimulationBaselineBuilder:
 
         observed_price_target: Decimal | None = None
         if primary_obs is not None:
-            obs_date = effective_date or ensure_utc(primary_obs.observed_at).date()  # type: ignore[union-attr]
+            obs_ts = ensure_utc(primary_obs.observed_at)
+            obs_date = obs_ts.date() if obs_ts is not None else effective_date
             if eff_currency:
                 conv = await conversion_engine.convert(
                     amount=primary_obs.price_amount,
@@ -253,7 +254,8 @@ class SimulationBaselineBuilder:
                 peer_obs_list.append(p_obs)
                 if eff_currency is None:
                     eff_currency = p_obs.currency_code.upper()
-                p_date = effective_date or ensure_utc(p_obs.observed_at).date()  # type: ignore[union-attr]
+                p_ts = ensure_utc(p_obs.observed_at)
+                p_date = p_ts.date() if p_ts is not None else effective_date
                 target_for_peer = eff_currency
                 conv = await conversion_engine.convert(
                     amount=p_obs.price_amount,

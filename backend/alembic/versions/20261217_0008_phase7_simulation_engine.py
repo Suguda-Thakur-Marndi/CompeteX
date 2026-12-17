@@ -228,32 +228,52 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_sim_comp_items_simulation_run_id", table_name="simulation_comparison_items")
-    op.drop_index("ix_sim_comp_items_comparison_id", table_name="simulation_comparison_items")
+    op.drop_index(
+        "ix_sim_comp_items_simulation_run_id",
+        table_name="simulation_comparison_items",
+        if_exists=True,
+    )
+    op.drop_index(
+        "ix_sim_comp_items_comparison_id",
+        table_name="simulation_comparison_items",
+        if_exists=True,
+    )
     op.drop_table("simulation_comparison_items")
 
-    op.drop_index("ix_sim_comp_organization_id", table_name="simulation_comparisons")
-    op.drop_index("ix_sim_comp_org_created", table_name="simulation_comparisons")
+    op.drop_index(
+        "ix_sim_comp_organization_id", table_name="simulation_comparisons", if_exists=True
+    )
+    op.drop_index("ix_sim_comp_org_created", table_name="simulation_comparisons", if_exists=True)
     op.drop_table("simulation_comparisons")
 
-    op.drop_index("ix_sim_results_simulation_run_id", table_name="simulation_results")
-    op.drop_index("ix_sim_results_run_metric", table_name="simulation_results")
+    op.drop_index(
+        "ix_sim_results_simulation_run_id", table_name="simulation_results", if_exists=True
+    )
+    op.drop_index("ix_sim_results_run_metric", table_name="simulation_results", if_exists=True)
     op.drop_table("simulation_results")
 
-    op.drop_index("ix_sim_runs_scenario_id", table_name="simulation_runs")
-    op.drop_index("ix_sim_runs_organization_id", table_name="simulation_runs")
-    op.drop_index("ix_sim_runs_org_created", table_name="simulation_runs")
+    op.drop_index("ix_sim_runs_scenario_id", table_name="simulation_runs", if_exists=True)
+    op.drop_index("ix_sim_runs_organization_id", table_name="simulation_runs", if_exists=True)
+    op.drop_index("ix_sim_runs_org_created", table_name="simulation_runs", if_exists=True)
     op.drop_table("simulation_runs")
 
-    op.drop_index("ix_sim_assumptions_organization_id", table_name="simulation_assumptions")
-    op.drop_index("ix_sim_assumptions_scenario_id", table_name="simulation_assumptions")
-    op.drop_index("ix_sim_assumptions_org_scenario", table_name="simulation_assumptions")
+    op.drop_index(
+        "ix_sim_assumptions_organization_id", table_name="simulation_assumptions", if_exists=True
+    )
+    op.drop_index(
+        "ix_sim_assumptions_scenario_id", table_name="simulation_assumptions", if_exists=True
+    )
+    op.drop_index(
+        "ix_sim_assumptions_org_scenario", table_name="simulation_assumptions", if_exists=True
+    )
     op.drop_table("simulation_assumptions")
 
-    op.drop_index("ix_sim_scenarios_scenario_type", table_name="simulation_scenarios")
-    op.drop_index("ix_sim_scenarios_product_id", table_name="simulation_scenarios")
-    op.drop_index("ix_sim_scenarios_org_type", table_name="simulation_scenarios")
-    op.drop_index("ix_sim_scenarios_org_status", table_name="simulation_scenarios")
-    op.drop_index("ix_sim_scenarios_org_id", table_name="simulation_scenarios")
-    op.drop_index("ix_sim_scenarios_market_id", table_name="simulation_scenarios")
+    op.drop_index(
+        "ix_sim_scenarios_scenario_type", table_name="simulation_scenarios", if_exists=True
+    )
+    op.drop_index("ix_sim_scenarios_product_id", table_name="simulation_scenarios", if_exists=True)
+    op.drop_index("ix_sim_scenarios_org_type", table_name="simulation_scenarios", if_exists=True)
+    op.drop_index("ix_sim_scenarios_org_status", table_name="simulation_scenarios", if_exists=True)
+    op.drop_index("ix_sim_scenarios_org_id", table_name="simulation_scenarios", if_exists=True)
+    op.drop_index("ix_sim_scenarios_market_id", table_name="simulation_scenarios", if_exists=True)
     op.drop_table("simulation_scenarios")

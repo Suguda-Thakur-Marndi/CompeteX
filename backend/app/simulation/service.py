@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from redis.asyncio import Redis
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -202,6 +202,7 @@ class SimulationService:
             ],
             latest_run_id=latest.id if latest else None,
             latest_run_status=SimulationRunStatus(latest.status) if latest else None,
+            archived_at=row.archived_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -345,6 +346,7 @@ class SimulationService:
         organization_id: UUID | None = None,
         scenario_type: str | None = None,
         status_filter: str | None = None,
+        include_archived: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> dict[str, Any]:
@@ -370,6 +372,11 @@ class SimulationService:
             stmt = stmt.where(SimulationScenario.scenario_type == scenario_type)
         if status_filter:
             stmt = stmt.where(SimulationScenario.status == status_filter)
+        elif not include_archived:
+            stmt = stmt.where(
+                SimulationScenario.status != SimulationScenarioStatus.ARCHIVED.value,
+                SimulationScenario.archived_at.is_(None),
+            )
 
         all_rows = list((await self.session.execute(stmt)).scalars().all())
         paged = all_rows[offset : offset + limit]
@@ -440,6 +447,12 @@ class SimulationService:
             user_id=user.id,
             allowed_roles=WRITE_ROLES,
         )
+        if row.archived_at is not None or row.status == SimulationScenarioStatus.ARCHIVED.value:
+            raise AppError(
+                "Archived scenario preserves historical audit provenance and cannot be modified.",
+                code="SIMULATION_SCENARIO_ARCHIVED",
+                status_code=409,
+            )
 
         eff_curr = (
             payload.target_currency if payload.target_currency is not None else row.target_currency
@@ -540,6 +553,21 @@ class SimulationService:
             user_id=user.id,
             allowed_roles=WRITE_ROLES,
         )
+        runs_count = int(
+            (
+                await self.session.scalar(
+                    select(func.count(SimulationRun.id)).where(SimulationRun.scenario_id == row.id)
+                )
+            )
+            or 0
+        )
+        if runs_count > 0:
+            # Preserve immutable historical execution snapshots & comparisons via archival.
+            row.status = SimulationScenarioStatus.ARCHIVED.value
+            row.archived_at = row.archived_at or datetime.now(UTC)
+            await self.session.commit()
+            return
+
         await self.session.delete(row)
         await self.session.commit()
 
@@ -571,6 +599,16 @@ class SimulationService:
             user_id=user.id,
             allowed_roles=WRITE_ROLES,
         )
+        if (
+            scenario.archived_at is not None
+            or scenario.status == SimulationScenarioStatus.ARCHIVED.value
+        ):
+            raise AppError(
+                "Archived scenario preserves historical audit provenance and cannot be "
+                "re-executed.",
+                code="SIMULATION_SCENARIO_ARCHIVED",
+                status_code=409,
+            )
 
         if payload.target_currency:
             try:

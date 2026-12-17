@@ -172,7 +172,7 @@ export function SimulationResultsPanel({
 
       {/* Observed Facts vs User Assumptions */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
@@ -223,7 +223,7 @@ export function SimulationResultsPanel({
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm">Attributed Assumptions Used</CardTitle>
             <CardDescription>Explicit separation of user inputs vs observed values</CardDescription>
@@ -236,13 +236,13 @@ export function SimulationResultsPanel({
                 {run.assumptions_snapshot.map((a) => (
                   <div
                     key={a.assumption_key}
-                    className="flex items-center justify-between gap-3 rounded border border-border/50 bg-[#0b1220] px-2.5 py-1.5"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/50 bg-[#0b1220] px-2.5 py-1.5"
                   >
-                    <div>
-                      <span className="font-mono text-slate-200">{a.assumption_key}</span>
-                      <p className="text-[11px] text-slate-500">{a.source_reference || 'user_input'}</p>
+                    <div className="min-w-0 flex-1">
+                      <span className="font-mono break-all text-slate-200">{a.assumption_key}</span>
+                      <p className="break-all text-[11px] text-slate-500">{a.source_reference || 'user_input'}</p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <span className="font-mono text-blue-300">
                         {a.assumption_value} {a.currency || a.unit || ''}
                       </span>
@@ -259,7 +259,7 @@ export function SimulationResultsPanel({
       </div>
 
       {/* Deterministic Calculation Results */}
-      <Card>
+      <Card className="min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-base">Deterministic Calculation Metrics</CardTitle>
           <CardDescription>

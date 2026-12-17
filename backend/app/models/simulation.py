@@ -115,6 +115,9 @@ class SimulationScenario(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     config_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=True
+    )
 
     assumptions: Mapped[list[SimulationAssumption]] = relationship(
         back_populates="scenario",
@@ -122,7 +125,7 @@ class SimulationScenario(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     runs: Mapped[list[SimulationRun]] = relationship(
         back_populates="scenario",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
 
@@ -143,7 +146,7 @@ class SimulationAssumption(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     scenario_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("simulation_scenarios.id", ondelete="CASCADE"),
+        ForeignKey("simulation_scenarios.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
@@ -183,7 +186,7 @@ class SimulationRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     scenario_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("simulation_scenarios.id", ondelete="CASCADE"),
+        ForeignKey("simulation_scenarios.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
@@ -231,7 +234,7 @@ class SimulationResult(UUIDPrimaryKeyMixin, Base):
 
     simulation_run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("simulation_runs.id", ondelete="CASCADE"),
+        ForeignKey("simulation_runs.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )
@@ -308,7 +311,7 @@ class SimulationComparisonItem(UUIDPrimaryKeyMixin, Base):
     )
     simulation_run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("simulation_runs.id", ondelete="CASCADE"),
+        ForeignKey("simulation_runs.id", ondelete="RESTRICT"),
         index=True,
         nullable=False,
     )

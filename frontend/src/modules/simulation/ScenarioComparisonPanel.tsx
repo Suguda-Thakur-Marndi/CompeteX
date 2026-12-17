@@ -83,8 +83,8 @@ export function ScenarioComparisonPanel({
   }
 
   return (
-    <div className="space-y-5">
-      <Card>
+    <div className="min-w-0 space-y-5">
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle className="text-base">Compare Saved Simulation Runs</CardTitle>
           <CardDescription>
@@ -152,7 +152,7 @@ export function ScenarioComparisonPanel({
       </Card>
 
       {activeComp && (
-        <Card>
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="text-base">{activeComp.name}</CardTitle>

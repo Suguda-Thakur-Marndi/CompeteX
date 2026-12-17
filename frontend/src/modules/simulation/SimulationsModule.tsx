@@ -74,7 +74,7 @@ export function SimulationsModule() {
     runs.find((r) => r.id === selectedRunId) || (runs.length > 0 ? runs[0] : null)
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Saved Scenarios"
@@ -106,8 +106,8 @@ export function SimulationsModule() {
         />
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="min-w-0 space-y-4">
+        <TabsList className="flex h-auto max-w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="builder">
             <Calculator className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
             Scenario Builder

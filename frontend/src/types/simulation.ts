@@ -49,6 +49,7 @@ export interface SimulationScenario {
   assumptions: SimulationAssumption[]
   latest_run_id: string | null
   latest_run_status: SimulationRunStatus | null
+  archived_at?: string | null
   created_at: string
   updated_at: string
 }

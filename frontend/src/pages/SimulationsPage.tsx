@@ -3,7 +3,7 @@ import { SimulationsModule } from '@/modules/simulation/SimulationsModule'
 
 export function SimulationsPage() {
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 max-w-full space-y-6 overflow-x-hidden">
       <PageHeader
         eyebrow="Phase 7 · What-If Planning"
         title="Competitive Strategy Simulations"

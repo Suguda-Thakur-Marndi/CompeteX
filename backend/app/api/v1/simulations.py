@@ -56,6 +56,7 @@ async def list_scenarios(
     organization_id: UUID | None = Query(default=None),
     scenario_type: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    include_archived: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
@@ -64,6 +65,7 @@ async def list_scenarios(
         organization_id=organization_id,
         scenario_type=scenario_type,
         status_filter=status_filter,
+        include_archived=include_archived,
         limit=limit,
         offset=offset,
     )
@@ -106,7 +108,7 @@ async def update_scenario(
 @router.delete(
     "/scenarios/{scenario_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a simulation scenario",
+    summary="Safely archive executed simulation scenarios or delete unused drafts",
 )
 async def delete_scenario(
     scenario_id: UUID,
