@@ -1,7 +1,7 @@
 # CompeteX AI — Phase 7 Architecture
 ## Competitive Strategy Simulation & What-If Planning
 
-**Revision Head:** `20261217_0008_phase7_simulation_engine.py` (Parent: `20261217_0007`)
+**Revision Head:** `20261217_0009_phase7_preserve_simulation_history.py` (Parent: `20261217_0008`, Chain Head)
 
 ---
 
@@ -55,16 +55,16 @@ Phase 4 Analytics + Phase 5 Changes + Phase 6.1 Frankfurter v2
 
 ## 3. PostgreSQL Data Model (`backend/app/models/simulation.py`)
 
-Six new tables introduced cleanly via `20261217_0008_phase7_simulation_engine.py`:
+Six tables introduced via `20261217_0008_phase7_simulation_engine.py` and hardened for historical immutability via `20261217_0009_phase7_preserve_simulation_history.py`:
 
 | Table | Purpose | Key Constraints & Indexes |
 |---|---|---|
-| `simulation_scenarios` | Scenario metadata & category config | `organization_id` FK (`CASCADE`), indexes on `(organization_id, scenario_type)`, `(organization_id, status)`, `market_id`, `product_id` |
+| `simulation_scenarios` | Scenario metadata, status (`active`/`archived`), & archival timestamp | `organization_id` FK (`CASCADE`), `archived_at` (`TIMESTAMPTZ`, indexed `ix_sim_scenarios_archived_at`), indexes on `(organization_id, scenario_type)`, `(organization_id, status)`, `market_id`, `product_id` |
 | `simulation_assumptions` | Source-attributed scenario parameters | `UniqueConstraint(scenario_id, assumption_key)`, `Numeric(18, 6)` precision, `(organization_id, scenario_id)` index |
-| `simulation_runs` | Immutable execution snapshot | `UniqueConstraint(scenario_id, idempotency_key)`, frozen `baseline_snapshot`, `assumptions_snapshot`, `fx_provenance`, `calculation_version` |
+| `simulation_runs` | Immutable execution snapshot | `scenario_id` FK (`RESTRICT` + `passive_deletes=True`), `UniqueConstraint(scenario_id, idempotency_key)`, frozen `baseline_snapshot`, `assumptions_snapshot`, `fx_provenance`, `calculation_version` |
 | `simulation_results` | Persisted Decimal metric rows | `simulation_run_id` FK (`CASCADE`), `Numeric(18, 6)` / `Numeric(12, 4)`, `(simulation_run_id, metric_key)` index |
 | `simulation_comparisons` | Saved multi-scenario comparison headers | `organization_id` FK (`CASCADE`), `(organization_id, created_at)` index |
-| `simulation_comparison_items` | Ordered run links inside a comparison | `UniqueConstraint(comparison_id, simulation_run_id)` |
+| `simulation_comparison_items` | Ordered run links inside a comparison | `simulation_run_id` FK (`RESTRICT`), `UniqueConstraint(comparison_id, simulation_run_id)` |
 
 ---
 
@@ -78,7 +78,7 @@ Mounted on `/simulations` in [App.tsx](file:///c:/Users/sugud/OneDrive/Documents
   - `ScenarioBuilderPanel.tsx`: Supports all 7 scenario types, product/market selectors, target currency selector, historical FX fallback policy (`strict` vs `prior_available`), effective date picker, and attributed assumption rows.
   - `SimulationResultsPanel.tsx`: Displays observed facts vs. attributed assumptions, Decimal metric table with `value_status` badges, collapsible `<FxProvenanceDetails />`, Recharts sensitivity line chart + ranked driver cards, deterministic/AI narrative, and authenticated JSON/PDF downloads.
   - `ScenarioComparisonPanel.tsx`: Multi-run selection, currency alignment enforcement, and side-by-side comparison matrix.
-  - `SimulationHistoryPanel.tsx`: Historical run ledger (`sim-v1.0.0`) preserving frozen inputs plus one-click scenario re-run and deletion.
+  - `SimulationHistoryPanel.tsx`: Historical run ledger (`sim-v1.0.0`) preserving frozen inputs plus one-click scenario re-run and safe deletion (archiving executed scenarios while keeping runs and comparisons intact, and deleting unused drafts).
 
 ---
 

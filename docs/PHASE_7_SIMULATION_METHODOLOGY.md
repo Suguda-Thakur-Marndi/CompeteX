@@ -70,8 +70,8 @@ Arbitrary expressions, `eval`, and unregistered operation keys return HTTP `422`
 ## 3. Historical Currency Conversion Policy
 
 Phase 7 reuses Phase 6.1's `CurrencyConversionEngine` backed by Frankfurter API v2 / configured FX providers:
-- Every baseline and peer price observation resolves FX using its historical `observed_at` date (or optional caller `effective_date`).
-- Under the default **`strict`** policy (`fx_fallback_policy="strict"`), future dates or missing exact historical FX dates mark conversion `unavailable`, attach `Missing FX conversion` warnings, and **never** silently substitute today's FX rate.
+- Every persisted baseline and peer price observation resolves FX strictly using its own historical `observed_at` date (never overridden by a caller's newer `effective_date`); `effective_date` applies only to user-supplied or hypothetical price inputs lacking an `observed_at` timestamp.
+- Under the default **`strict`** policy (`fx_fallback_policy="strict"`), future dates, missing exact historical FX dates, or unavailable conversions return `None` (`unavailable` status in metrics rather than falling back to unconverted native currency amounts), attach `Missing FX conversion` warnings, and **never** silently substitute today's FX rate.
 - Under explicit **`prior_available`** policy, the closest prior observation date may be applied with `fallback_applied=True` and explicit `fallback_reason` persisted in `fx_provenance`.
 
 ---

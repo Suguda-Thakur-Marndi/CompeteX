@@ -39,23 +39,23 @@ Creates and validates a what-if strategy scenario and its initial attributed ass
   ```
 
 ### `GET /api/v1/simulations/scenarios`
-Lists saved organization scenarios (`scenario_type`, `status`, `limit`, `offset` pagination).
+Lists saved organization scenarios (`scenario_type`, `status`, `include_archived=false`, `limit`, `offset` pagination). Archived scenarios are omitted unless `include_archived=true`.
 
 ### `GET /api/v1/simulations/scenarios/{scenario_id}`
 Retrieves full scenario details, attributed assumptions, and latest run metadata (`404` if absent or cross-tenant).
 
 ### `PATCH /api/v1/simulations/scenarios/{scenario_id}`
-Updates scenario configuration or assumptions. **Preserves all prior historical `simulation_runs` snapshots verbatim** to guarantee reproducibility.
+Updates scenario configuration or assumptions. **Preserves all prior historical `simulation_runs` snapshots verbatim** to guarantee reproducibility. Returns `409 Conflict` (`SIMULATION_SCENARIO_ARCHIVED`) if the scenario has already been archived.
 
 ### `DELETE /api/v1/simulations/scenarios/{scenario_id}`
-Deletes a saved scenario and cascades its assumptions/runs (`204 No Content`).
+Returns `204 No Content`. Unused scenarios with zero execution runs are hard-deleted; executed scenarios with persisted `simulation_runs` are safely soft-archived (`status="archived"`, `archived_at=UTC now`) with database-enforced `ON DELETE RESTRICT` FKs so historical runs, results, comparisons, and export provenance remain permanently intact.
 
 ---
 
 ## 2. Deterministic Simulation Execution
 
 ### `POST /api/v1/simulations/scenarios/{scenario_id}/run`
-Executes deterministic baseline resolution, Decimal calculations, confidence scoring, FX provenance capture, and bounded AI/deterministic interpretation.
+Executes deterministic baseline resolution, Decimal calculations, confidence scoring, FX provenance capture, and bounded AI/deterministic interpretation. Returns `409 Conflict` (`SIMULATION_SCENARIO_ARCHIVED`) if the scenario is archived.
 - **Status:** `201 Created`
 - **Idempotency:** Passing `"idempotency_key"` returns the existing persisted run cleanly if already executed for that scenario.
 - **Request Body:**
