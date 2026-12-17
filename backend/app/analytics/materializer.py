@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -136,6 +136,13 @@ class AnalyticsMaterializer:
                         if item.get("exchange_rate_timestamp")
                         else None
                     ),
+                    exchange_rate_date=(
+                        date.fromisoformat(item["exchange_rate_date"])
+                        if item.get("exchange_rate_date")
+                        else None
+                    ),
+                    fx_rate_type=item.get("fx_rate_type"),
+                    fx_provider_key=item.get("fx_provider_key"),
                     current_price=Decimal(item["current_price"]),
                     lowest_price=Decimal(item["lowest_price"]),
                     highest_price=Decimal(item["highest_price"]),

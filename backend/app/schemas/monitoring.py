@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -152,6 +152,9 @@ class DetectedChangeRead(BaseModel):
     fx_source: str | None = None
     exchange_rate_used: Decimal | None = None
     exchange_rate_timestamp: datetime | None = None
+    exchange_rate_date: date | None = None
+    fx_rate_type: str | None = None
+    fx_provider_key: str | None = None
     source_url: str | None = None
     evidence_ref: str | None = None
     observation_timestamp: datetime | None = None

@@ -232,9 +232,12 @@ function buildMonitoringMockFetch(spies?: {
             absolute_diff: '-60.0000',
             percentage_diff: '-30.00',
             currency_code: 'USD',
-            fx_source: 'ECB / Frankfurter API',
-            exchange_rate_used: null,
-            exchange_rate_timestamp: null,
+            fx_source: 'Frankfurter API v2 (Blended)',
+            exchange_rate_used: '0.80000000',
+            exchange_rate_timestamp: '2026-12-14T10:00:00Z',
+            exchange_rate_date: '2026-12-14',
+            fx_rate_type: 'blended',
+            fx_provider_key: 'blended',
             source_url: 'https://merchant.example/grinder',
             evidence_ref: 'obs-1',
             observation_timestamp: '2026-12-14T10:00:00Z',
@@ -444,13 +447,21 @@ describe('Phase 5 Continuous Monitoring, Alerts & Notifications UI', () => {
 
   it('renders Change Intelligence with FX provenance and date/category filters', async () => {
     vi.stubGlobal('fetch', buildMonitoringMockFetch())
+    const user = userEvent.setup()
     renderWithAuth(<ChangeIntelligenceModule />, '/changes')
 
     await waitFor(() => {
       expect(
         screen.getByText(/Espresso Grinder Pro price decreased from 200.00 USD to 140.00 USD/i),
       ).toBeInTheDocument()
-      expect(screen.getByText(/FX: ECB \/ Frankfurter API/i)).toBeInTheDocument()
+      expect(screen.getByText(/FX: Frankfurter API v2 \(Blended\)/i)).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /FX: Frankfurter API v2 \(Blended\)/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Reference Exchange Rate')).toBeInTheDocument()
+      expect(screen.getByText('Exchange Rate Date')).toBeInTheDocument()
+      expect(screen.getByText('FX Data Source')).toBeInTheDocument()
     })
   })
 

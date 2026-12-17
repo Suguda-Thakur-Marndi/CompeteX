@@ -9,12 +9,12 @@ CompeteX AI supports four configured regional market locales (`IN` / `INR`, `US`
 ### 1. `open_food_facts` (`OpenFoodFactsSource`)
 - **Category Focus:** Food, beverage, grocery, pantry, and consumer packaged nutrition products.
 - **Supported Markets:** Multi-country barcode/taxonomy records returned by Open Food Facts API (e.g., `IN`, `US`, `GB`, `DE`, subject to community dataset completeness).
-- **Available Fields:** Product title, brand, EAN/UPC/GTIN barcode, categories, nutrition/ingredients specifications, product images, canonical URL, `collected_at`.
+- **Available Fields:** Product title, brand, EAN/UPC/GTIN barcode, categories, nutrition/ingredients specifications (`nutriscore_grade`, `ecoscore_grade`), product images, canonical URL, `collected_at`, API version (`3.6`), and data quality provenance.
 - **Review Availability:** None (`reviews` are not provided by the Open Food Facts product API).
-- **Price Availability:** Limited/none (Open Food Facts primarily stores catalog metadata rather than merchant checkout prices; missing prices are preserved as missing).
-- **Rate Limits:** Respects Open Food Facts API rate etiquette (default connector cap `100` req/min with exponential backoff and explicit User-Agent).
-- **Access Requirements:** Public REST API v2; zero third-party credentials needed.
-- **Data Licensing Restrictions:** Open Database License (ODbL v1.0) for database facts; Database Contents License (DbCL) for individual database contents; attribution preserved via `source_url`.
+- **Price Availability:** Limited / unverified community sightings only (Open Food Facts product reads carry catalog metadata; optional Open Prices v1 rows are marked `data_quality_status="partial"` / `is_verified_market_price=False`, never treated as verified merchant prices).
+- **Rate Limits:** Strict sliding-window per-IP queueing (`15 req/min` product reads, `10 req/min` search requests) with exponential backoff + jitter, circuit breaking, and `CompeteXAI/1.0 (CONTACT_EMAIL)` identification. Bulk JSONL/CSV exports required for large datasets (`>100` items).
+- **Access Requirements:** Public REST API v3.6 (`world.openfoodfacts.net` staging / `world.openfoodfacts.org` production); requires configured `OPENFOODFACTS_CONTACT_EMAIL` and API usage form disclosure.
+- **Data Licensing Restrictions:** Open Database License (`ODbL-1.0`) for database facts, Database Contents License (`DbCL-1.0`) for contents, and Creative Commons Attribution-ShareAlike (`CC-BY-SA`) for product images; attribution preserved via `source_url` and `_competex_provenance`.
 
 ### 2. `permitted_jsonld` (`PermittedJsonLdSource`)
 - **Category Focus:** General e-commerce products across merchant PDPs exposing Schema.org microdata/JSON-LD or explicit OpenGraph tags.

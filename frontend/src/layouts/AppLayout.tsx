@@ -7,19 +7,23 @@ import {
   Compass,
   Database,
   DollarSign,
+  FileText,
   FlaskConical,
   GitCommitHorizontal,
   Globe,
   History,
   LayoutDashboard,
   Lightbulb,
+  ListChecks,
   LogOut,
   MessageSquareText,
   Package,
   Radar,
   Radio,
   Settings,
+  SlidersHorizontal,
   Sparkles,
+  Target,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
@@ -74,6 +78,15 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: 'Strategy & Reports',
+    items: [
+      { label: 'Strategic Center', to: '/strategy', icon: Target },
+      { label: 'Recommendations', to: '/recommendations', icon: ListChecks },
+      { label: 'Executive Reports', to: '/reports', icon: FileText },
+      { label: 'Strategy Simulation', to: '/simulations', icon: SlidersHorizontal },
+    ],
+  },
+  {
     title: 'Monitoring & Alerts',
     items: [
       { label: 'Monitoring Center', to: '/monitoring', icon: Radio },
@@ -93,6 +106,9 @@ const NAV_GROUPS: NavGroup[] = [
 function getRouteLabel(pathname: string): string {
   if (pathname.startsWith('/monitoring/')) {
     return 'Monitoring Details'
+  }
+  if (pathname.startsWith('/reports/')) {
+    return 'Executive Report Brief'
   }
   for (const group of NAV_GROUPS) {
     const match = group.items.find((item) => item.to === pathname)
@@ -119,7 +135,7 @@ function SidebarNav() {
               CompeteX AI
             </p>
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-              Phase 5 · Continuous Intel
+              Phase 6 · Strategic Intel
             </p>
           </div>
         )}

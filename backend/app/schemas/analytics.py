@@ -35,6 +35,7 @@ class PricingHistoryResponse(BaseModel):
     limit: int
     offset: int
     target_currency: str | None = None
+    fx_quotes_used: list[dict[str, Any]] = Field(default_factory=list)
     observations: list[dict[str, Any]] = Field(default_factory=list)
     pricing_index: list[dict[str, Any]] = Field(default_factory=list)
     methodology: str
@@ -48,6 +49,7 @@ class CompetitorBenchmarkResponse(BaseModel):
     limit: int
     offset: int
     target_currency: str | None = None
+    fx_quotes_used: list[dict[str, Any]] = Field(default_factory=list)
     benchmarks: list[dict[str, Any]] = Field(default_factory=list)
     methodology: str
     limitations: list[str] = Field(default_factory=list)

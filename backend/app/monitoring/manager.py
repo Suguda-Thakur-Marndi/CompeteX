@@ -67,7 +67,9 @@ class MonitoringManager:
         self.research_manager = research_manager
         self.redis_client = redis_client
         self.fx_provider = fx_provider or build_exchange_rate_provider(
-            settings, redis_client=redis_client
+            settings,
+            redis_client=redis_client,
+            session_factory=session_factory,
         )
         self.email_provider = email_provider or build_email_provider(settings)
 

@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     proxy_healthcheck_url: str = "https://api.ipify.org?format=json"
 
     # Collection engine & evidence storage
-    collection_user_agent: str = "CompeteX-AI/0.2 (research-collector@competex.local)"
+    collection_user_agent: str = "CompeteXAI/1.0"
     collection_http_timeout_seconds: float = 20.0
     collection_max_concurrency: int = 5
     collection_max_retries: int = 2
@@ -64,6 +64,22 @@ class Settings(BaseSettings):
     playwright_enabled: bool = True
     playwright_headless: bool = True
     playwright_timeout_ms: int = 30000
+
+    # Open Food Facts API v3.6 compliance & environment configuration
+    openfoodfacts_environment: Literal["staging", "production"] = "staging"
+    openfoodfacts_contact_email: str | None = None
+    openfoodfacts_app_name: str = "CompeteXAI/1.0"
+    openfoodfacts_production_base_url: str = "https://world.openfoodfacts.org"
+    openfoodfacts_staging_base_url: str = "https://world.openfoodfacts.net"
+    openfoodfacts_prices_base_url: str = "https://prices.openfoodfacts.org"
+    openfoodfacts_staging_username: str | None = None
+    openfoodfacts_staging_password: str | None = None
+    openfoodfacts_product_read_rpm: int = 15
+    openfoodfacts_search_rpm: int = 10
+    openfoodfacts_timeout_seconds: float = 15.0
+    openfoodfacts_max_retries: int = 2
+    openfoodfacts_circuit_failure_threshold: int = 5
+    openfoodfacts_circuit_recovery_seconds: float = 60.0
 
     evidence_storage_dir: str = "./storage/raw-evidence"
 
@@ -102,10 +118,15 @@ class Settings(BaseSettings):
 
     # Phase 4 FX provider & analytics freshness settings (zero hardcoded FX rates)
     fx_provider_mode: Literal["auto", "frankfurter", "configured", "disabled"] = "auto"
-    fx_frankfurter_base_url: str = "https://api.frankfurter.dev/v1"
+    fx_frankfurter_base_url: str = "https://api.frankfurter.dev/v2"
+    fx_frankfurter_providers: str = ""
+    fx_historical_fallback_policy: Literal["strict", "prior_available"] = "strict"
     fx_rates_json: str = ""
-    fx_timeout_seconds: float = 5.0
+    fx_timeout_seconds: float = 10.0
     fx_cache_ttl_seconds: int = 3600
+    fx_historical_cache_ttl_seconds: int = 2592000
+    fx_metadata_cache_ttl_seconds: int = 86400
+    fx_max_retries: int = 2
     analytics_stale_days: int = 30
 
     # Phase 5 Continuous Monitoring, Alerts & Automated Research Bounds
@@ -132,6 +153,11 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: float = 10.0
     notification_max_retries: int = 3
 
+    # Phase 6 Strategic Intelligence & Executive Reporting bounds
+    strategic_default_window_days: int = 30
+    strategic_min_reviews_threshold: int = 3
+    strategic_ai_enabled: bool = True
+
     @field_validator(
         "llm_model",
         "gemini_api_key",
@@ -144,6 +170,9 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "smtp_from_email",
+        "openfoodfacts_contact_email",
+        "openfoodfacts_staging_username",
+        "openfoodfacts_staging_password",
         mode="before",
     )
     @classmethod
@@ -187,6 +216,31 @@ class Settings(BaseSettings):
         if value <= 0:
             raise ValueError("Concurrency limits must be positive integers")
         return value
+
+    @field_validator("openfoodfacts_product_read_rpm")
+    @classmethod
+    def validate_off_read_rpm(cls, value: int) -> int:
+        if not 1 <= value <= 15:
+            raise ValueError("OPENFOODFACTS_PRODUCT_READ_RPM must be between 1 and 15 per IP")
+        return value
+
+    @field_validator("openfoodfacts_search_rpm")
+    @classmethod
+    def validate_off_search_rpm(cls, value: int) -> int:
+        if not 1 <= value <= 10:
+            raise ValueError("OPENFOODFACTS_SEARCH_RPM must be between 1 and 10 per IP")
+        return value
+
+    @property
+    def resolved_openfoodfacts_user_agent(self) -> str | None:
+        """Build 'CompeteXAI/1.0 (CONTACT_EMAIL)' strictly when a contact email is configured."""
+        raw = self.openfoodfacts_contact_email
+        if not raw or not raw.strip():
+            return None
+        email = raw.strip()
+        if "@" not in email or "." not in email.split("@", 1)[-1]:
+            return None
+        return f"{self.openfoodfacts_app_name.strip()} ({email})"
 
     @property
     def resolved_gemini_api_key(self) -> str | None:

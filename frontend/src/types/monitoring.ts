@@ -102,6 +102,9 @@ export interface DetectedChange {
   fx_source: string | null
   exchange_rate_used: string | null
   exchange_rate_timestamp: string | null
+  exchange_rate_date?: string | null
+  fx_rate_type?: string | null
+  fx_provider_key?: string | null
   source_url: string | null
   evidence_ref: string | null
   observation_timestamp: string | null

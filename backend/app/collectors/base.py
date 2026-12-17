@@ -74,6 +74,8 @@ class ExtractedPriceCandidate:
     availability: str | None = None
     competitor_name: str | None = None
     competitor_domain: str | None = None
+    is_verified_market_price: bool = True
+    price_provenance: str | None = None
 
 
 @dataclass(slots=True)

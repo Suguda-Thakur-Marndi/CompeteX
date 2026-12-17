@@ -2,12 +2,13 @@
 
 CompeteX AI is an autonomous global e-commerce competitor research platform designed to help brands and retail teams organize target markets, manage multi-tenant research workspaces, acquire verified product and pricing telemetry, and surface competitive intelligence.
 
-> **Current Scope — Phase 1 + Phase 2 + Phase 3 + Phase 4 + Phase 5:**
+> **Current Scope — Phase 1 through Phase 6:**
 > - **Phase 1 (Foundation):** Multi-tenant FastAPI + React Observatory UI, PostgreSQL + Alembic schema, Argon2id/JWT auth, Redis readiness probes, and Docker Compose orchestration.
 > - **Phase 2 (Global Data Acquisition Infrastructure):** Modular `BaseSource` connector framework (`OpenFoodFactsSource`, `PermittedJsonLdSource`, `MerchantProductFeedSource`, `ShopifyPublicCatalogSource`), HTTPX async collector with pooling/rate limits/retries, managed Playwright browser collector, Schema.org JSON-LD & feed extractors, DataImpulse proxy manager & health service, FoxyProxy QA guide, Redis-backed durable collection job runner, locale-aware currency/product normalization & validation, SHA-256 external raw evidence storage, and append-only historical price observations across `IN` (`INR`), `US` (`USD`), `GB` (`GBP`), and `DE` (`EUR`).
 > - **Phase 3 (Autonomous Multi-Agent Research Engine):** LangGraph `StateGraph` orchestrating 8 specialized agents (`planner`, `discovery`, `product`, parallel `pricing` & `reviews`, `matching`, `quality` with bounded retry, and `market` + `persist`), `AsyncPostgresSaver` durable checkpoint recovery, Redis-backed `ResearchExecutionManager` & follow-up scheduler, Gemini/OpenAI structured output providers with token/cost budgets, `/api/v1/agent-research` APIs with SSE streaming, and real-time Observatory UI controls.
 > - **Phase 4 (Advanced Competitive Intelligence & Analytics):** Deterministic `Decimal` pricing analytics + normalized Historical Pricing Index (`Base = 100`), non-hardcoded configurable/ECB FX conversion with provenance & `unavailable` safeguards, competitor benchmarking, verified review sentiment & 8-topic analytics, side-by-side product feature comparisons flagging `"missing"` attributes, deterministic supply-side market opportunity detection, Data Quality & Trust Score framework, expanded authorized e-commerce connectors (`merchant_product_feed`, `shopify_public_catalog`), materialized `/api/v1/analytics/*` endpoints, and Phase 4 Intelligence Observatory pages.
 > - **Phase 5 (Continuous Monitoring, Intelligent Alerts & Automated Research):** Scheduled & manual `MonitoringManager` with PostgreSQL `SKIP LOCKED` + lease coordination and unified scheduler integration, deterministic `ChangeDetectionEngine` across pricing (FX-normalized), availability, product specs/variants, catalog membership & data quality with SHA-256 fingerprint deduplication, threshold/cooldown `AlertEngine`, provider-independent `NotificationDispatcher` (In-App + configurable SMTP + quiet hours + daily digests), loop-safe `AutomatedResearchTriggerService`, `/api/v1/monitoring`, `/api/v1/changes`, `/api/v1/alerts`, `/api/v1/notifications`, and Observatory Monitoring/Alert Center pages.
+> - **Phase 6 (Strategic Intelligence, Executive Reports & Recommendations):** Deterministic `StrategicIntelligenceEngine` composing Phase 4 analytics + Phase 5 change signals across Modules B–E (`CompetitorStrategyAnalyzer` with missing-data-excluded `unobserved_indicators`, `PricingStrategyAnalyzer` Decimal volatility & 7 non-autonomous postures, `ProductPositioningAnalyzer` tri-state `present`/`explicitly_absent`/`unknown_not_observed` matrices, `CustomerNeedsAnalyzer` PII-safe aggregation with honest `insufficient_data` guards), evidence-weighted `StrategicRecommendationEngine` with human review triage, optional bounded `StrategicInterpreter`, versioned `ExecutiveReportGenerator` (Markdown/HTML/JSON exports), `/api/v1/strategic-intelligence/*`, and Observatory Strategy Center, Recommendations & Executive Reports pages.
 >
 > Automated purchasing, speculative market share prediction, hardcoded FX conversion, and third-party access-control circumvention remain explicitly out of scope.
 
@@ -38,13 +39,14 @@ CompeteX AI is an autonomous global e-commerce competitor research platform desi
 ```text
 CompeteX/
 ├── backend/
-│   ├── alembic/                  # Async Alembic revisions (0001 Phase 1 .. 0005 Phase 5)
+│   ├── alembic/                  # Async Alembic revisions (0001 Phase 1 .. 0006 Phase 6)
 │   ├── app/
 │   │   ├── agents/               # LangGraph state/graph, LLM providers, 8 agent nodes, prompts, schemas & tools
 │   │   ├── analytics/            # Phase 4 FX providers, pricing/index, benchmarks, reviews, comparisons, opportunities, quality & materializer
-│   │   ├── api/v1/               # Versioned HTTP routes (/health, /auth, ..., /agent-research, /analytics, /monitoring, /changes, /alerts, /notifications)
+│   │   ├── api/v1/               # Versioned HTTP routes (/health, ..., /agent-research, /analytics, /monitoring, /changes, /alerts, /notifications, /strategic-intelligence)
 │   │   ├── monitoring/           # Phase 5 continuous MonitoringManager, change detection, alerts & automated research triggers
 │   │   ├── notifications/        # Provider-independent In-App + configurable SMTP notification dispatcher & digest engine
+│   │   ├── strategic_intelligence/ # Phase 6 Modules B-E, recommendation engine, bounded AI interpreter & executive reports
 │   │   ├── collectors/
 │   │   │   ├── browser/          # Playwright lifecycle & isolated context collector
 │   │   │   ├── extraction/       # Schema.org JSON-LD & OpenGraph extractors

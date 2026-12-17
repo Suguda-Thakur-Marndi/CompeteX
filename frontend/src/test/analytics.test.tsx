@@ -139,8 +139,12 @@ function buildAnalyticsMockFetch(refreshSpy?: () => void) {
             from_currency: 'EUR',
             to_currency: 'USD',
             rate: '1.25000000',
-            fx_source: 'ECB / Frankfurter API',
-            rate_timestamp: '2026-12-14T10:00:00Z',
+            fx_source: 'Frankfurter API v2 (Blended)',
+            rate_timestamp: '2026-12-14T16:00:00Z',
+            observation_date: '2026-12-14',
+            provider_key: 'blended',
+            rate_type: 'blended',
+            api_version: 'v2',
             is_available: true,
             unavailable_reason: null,
           },
@@ -177,6 +181,42 @@ function buildAnalyticsMockFetch(refreshSpy?: () => void) {
             exchange_rate_used: null,
             exchange_rate_timestamp: null,
             source_url: 'https://alphagear.example/aerobuds',
+          },
+          {
+            product_id: 'p-2',
+            product_title: 'EuroBuds Pro',
+            brand: 'EuroAudio',
+            competitor_id: 'c-2',
+            competitor_name: 'Beta Audio',
+            country_code: 'DE',
+            currency_code: 'EUR',
+            match_group_key: 'gtin:012345',
+            current_price: '100.0000',
+            lowest_price: '100.0000',
+            highest_price: '100.0000',
+            average_price: '100.0000',
+            median_price: '100.0000',
+            price_range: '0.0000',
+            original_price: null,
+            discount_percent: null,
+            price_change_amount: null,
+            price_change_percent: null,
+            is_zero_price: false,
+            observation_count: 1,
+            availability: 'in_stock',
+            latest_observed_at: '2026-12-13T12:00:00Z',
+            data_freshness: 'fresh',
+            target_currency: 'USD',
+            converted_current_price: '125.0000',
+            converted_display_price: '125.00',
+            conversion_status: 'converted',
+            fx_source: 'Frankfurter API v2 (Blended)',
+            exchange_rate_used: '1.25000000',
+            exchange_rate_timestamp: '2026-12-14T16:00:00Z',
+            exchange_rate_date: '2026-12-14',
+            fx_rate_type: 'blended',
+            fx_provider_key: 'blended',
+            source_url: 'https://euroaudio.example/eurobuds',
           },
         ],
         competitor_differences: [],
@@ -506,13 +546,24 @@ describe('Phase 4 Competitive Intelligence Modules', () => {
 
   it('renders Pricing Intelligence with FX provenance, positioning table, and historical index', async () => {
     vi.stubGlobal('fetch', buildAnalyticsMockFetch())
+    const user = userEvent.setup()
     renderWithAuth(<PricingModule />, '/pricing')
 
     await waitFor(() => {
-      expect(screen.getByText(/FX Provenance:/i)).toBeInTheDocument()
-      expect(screen.getByText(/ECB \/ Frankfurter API/i)).toBeInTheDocument()
+      expect(screen.getByText(/FX Data Source & Reference Rates:/i)).toBeInTheDocument()
+      expect(screen.getAllByText(/Frankfurter API v2 \(Blended\)/i).length).toBeGreaterThanOrEqual(1)
       expect(screen.getByText(/Competitive Price Positioning Metrics/i)).toBeInTheDocument()
       expect(screen.getByText(/80\.00 USD/i)).toBeInTheDocument()
+      expect(screen.getByText(/≈ 125\.00 USD/i)).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: /FX: Frankfurter API v2 \(Blended\)/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Original Price')).toBeInTheDocument()
+      expect(screen.getByText('Converted Price')).toBeInTheDocument()
+      expect(screen.getByText('Reference Exchange Rate')).toBeInTheDocument()
+      expect(screen.getByText('Exchange Rate Date')).toBeInTheDocument()
+      expect(screen.getByText('FX Data Source')).toBeInTheDocument()
     })
   })
 

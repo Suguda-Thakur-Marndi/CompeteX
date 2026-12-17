@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts'
 import { EmptyState } from '@/components/EmptyState'
+import { FxProvenanceDetails } from '@/components/FxProvenanceDetails'
 import { ErrorBanner, LoadingState } from '@/components/StatePanels'
 import { DataQualityBadge } from '@/components/StatusBadge'
 import { Badge } from '@/components/ui/badge'
@@ -174,15 +175,41 @@ export function PricingModule() {
       </div>
 
       {fxQuotes.length > 0 && (
-        <div className="flex flex-wrap gap-2 rounded-md border border-border bg-[#0d1524] px-4 py-2.5 text-xs">
-          <span className="font-semibold text-slate-300">FX Provenance:</span>
+        <div className="space-y-2 rounded-md border border-border bg-[#0d1524] px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-slate-300">FX Data Source &amp; Reference Rates:</span>
+            {fxQuotes.map((q, idx) => (
+              <div key={idx} className="inline-flex flex-col">
+                <Badge
+                  variant={q.is_available ? 'success' : 'warning'}
+                  title={
+                    q.is_available && q.rate
+                      ? `Reference Exchange Rate: ${q.rate} | Exchange Rate Date: ${q.observation_date ?? q.rate_timestamp?.slice(0, 10) ?? '—'} | FX Data Source: ${q.fx_source ?? 'FX'}`
+                      : (q.unavailable_reason ?? 'FX quote unavailable')
+                  }
+                >
+                  {q.from_currency} → {q.to_currency}:{' '}
+                  {q.is_available && q.rate
+                    ? `${Number(q.rate).toFixed(4)} (${q.fx_source ?? 'FX'}${q.observation_date ? ` · ${q.observation_date}` : ''})`
+                    : `unavailable (${q.unavailable_reason ?? 'no quote'})`}
+                </Badge>
+              </div>
+            ))}
+          </div>
           {fxQuotes.map((q, idx) => (
-            <Badge key={idx} variant={q.is_available ? 'success' : 'warning'}>
-              {q.from_currency} → {q.to_currency}:{' '}
-              {q.is_available && q.rate
-                ? `${Number(q.rate).toFixed(4)} (${q.fx_source ?? 'FX'})`
-                : `unavailable (${q.unavailable_reason ?? 'no quote'})`}
-            </Badge>
+            <FxProvenanceDetails
+              key={`fx-detail-${idx}`}
+              originalCurrency={q.from_currency}
+              targetCurrency={q.to_currency}
+              exchangeRate={q.rate}
+              exchangeRateDate={q.observation_date}
+              exchangeRateTimestamp={q.rate_timestamp}
+              fxSource={q.fx_source}
+              rateType={q.rate_type}
+              providerKey={q.provider_key}
+              unavailableReason={q.unavailable_reason}
+              compactLabel={`${q.from_currency} → ${q.to_currency} provenance`}
+            />
           ))}
         </div>
       )}
@@ -342,12 +369,40 @@ export function PricingModule() {
                         </p>
                       </TableCell>
                       <TableCell className="font-mono text-xs text-blue-300 tabular-nums">
-                        {Number(row.current_price).toFixed(2)} {row.currency_code}
-                        {row.converted_current_price && row.target_currency && row.currency_code !== row.target_currency && (
-                          <p className="text-[11px] text-emerald-300">
-                            ≈ {Number(row.converted_current_price).toFixed(2)} {row.target_currency}
-                          </p>
-                        )}
+                        <div>
+                          {Number(row.current_price).toFixed(2)} {row.currency_code}
+                        </div>
+                        {row.converted_current_price &&
+                          row.target_currency &&
+                          row.currency_code !== row.target_currency && (
+                            <p className="text-[11px] text-emerald-300">
+                              ≈ {row.converted_display_price ?? Number(row.converted_current_price).toFixed(2)}{' '}
+                              {row.target_currency}
+                            </p>
+                          )}
+                        {(row.fx_source || row.fx_unavailable_reason) &&
+                          row.target_currency &&
+                          row.currency_code !== row.target_currency && (
+                            <FxProvenanceDetails
+                              originalPrice={Number(row.current_price).toFixed(2)}
+                              originalCurrency={row.currency_code}
+                              convertedPrice={
+                                row.converted_display_price ??
+                                (row.converted_current_price
+                                  ? Number(row.converted_current_price).toFixed(2)
+                                  : null)
+                              }
+                              targetCurrency={row.target_currency}
+                              exchangeRate={row.exchange_rate_used}
+                              exchangeRateDate={row.exchange_rate_date}
+                              exchangeRateTimestamp={row.exchange_rate_timestamp}
+                              fxSource={row.fx_source}
+                              rateType={row.fx_rate_type}
+                              providerKey={row.fx_provider_key}
+                              freshness={row.data_freshness}
+                              unavailableReason={row.fx_unavailable_reason}
+                            />
+                          )}
                       </TableCell>
                       <TableCell className="font-mono text-xs text-slate-300 tabular-nums">
                         {Number(row.lowest_price).toFixed(2)} / {Number(row.median_price).toFixed(2)}{' '}

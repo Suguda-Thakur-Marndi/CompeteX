@@ -82,6 +82,8 @@ async def read_historical_prices(
                 "availability": latest.availability,
                 "shipping_info": latest.shipping_info,
                 "conversion_status": latest.conversion_status,
+                "data_quality_status": latest.data_quality_status,
+                "is_verified_market_price": latest.data_quality_status == "valid",
                 "source_url": latest.source_url,
                 "observed_at": latest.observed_at.isoformat(),
             }

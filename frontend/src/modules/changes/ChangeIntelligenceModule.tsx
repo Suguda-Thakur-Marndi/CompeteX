@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ExternalLink, GitCommitHorizontal } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
+import { FxProvenanceDetails } from '@/components/FxProvenanceDetails'
 import { ErrorBanner, LoadingState } from '@/components/StatePanels'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -211,7 +212,6 @@ export function ChangeIntelligenceModule() {
                       <p className="font-medium text-slate-100">{ch.summary}</p>
                       <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-slate-400">
                         <span>Status: {ch.verification_status}</span>
-                        {ch.fx_source && <span>FX: {ch.fx_source}</span>}
                         {ch.source_url && (
                           <a
                             href={ch.source_url}
@@ -224,6 +224,30 @@ export function ChangeIntelligenceModule() {
                           </a>
                         )}
                       </div>
+                      {(ch.fx_source || ch.exchange_rate_used) && (
+                        <FxProvenanceDetails
+                          originalPrice={
+                            ch.previous_value?.price_amount
+                              ? String(ch.previous_value.price_amount)
+                              : null
+                          }
+                          originalCurrency={
+                            ch.previous_value?.currency_code
+                              ? String(ch.previous_value.currency_code)
+                              : null
+                          }
+                          convertedPrice={
+                            ch.new_value?.price_amount ? String(ch.new_value.price_amount) : null
+                          }
+                          targetCurrency={ch.currency_code}
+                          exchangeRate={ch.exchange_rate_used}
+                          exchangeRateDate={ch.exchange_rate_date}
+                          exchangeRateTimestamp={ch.exchange_rate_timestamp}
+                          fxSource={ch.fx_source}
+                          rateType={ch.fx_rate_type}
+                          providerKey={ch.fx_provider_key}
+                        />
+                      )}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-blue-300 tabular-nums">
                       {ch.percentage_diff

@@ -2,9 +2,14 @@
 
 from app.collectors.sources.base_source import BaseSource
 from app.collectors.sources.merchant_product_feed import MerchantProductFeedSource
-from app.collectors.sources.open_food_facts import OpenFoodFactsSource
+from app.collectors.sources.open_food_facts import (
+    OpenFoodFactsRatePolicy,
+    OpenFoodFactsSource,
+    get_default_openfoodfacts_policy,
+)
 from app.collectors.sources.permitted_jsonld import PermittedJsonLdSource
 from app.collectors.sources.shopify_catalog import ShopifyPublicCatalogSource
+from app.core.config import Settings
 from app.core.exceptions import NotFoundError
 
 
@@ -36,10 +41,33 @@ class SourceRegistry:
         return source_key.strip().lower() in self._sources
 
 
-def build_default_registry() -> SourceRegistry:
+def build_default_registry(settings: Settings | None = None) -> SourceRegistry:
     """Construct the default source registry with authorized connectors."""
     registry = SourceRegistry()
-    registry.register(OpenFoodFactsSource())
+    if settings is not None:
+        policy = OpenFoodFactsRatePolicy(
+            product_read_rpm=settings.openfoodfacts_product_read_rpm,
+            search_rpm=settings.openfoodfacts_search_rpm,
+            failure_threshold=settings.openfoodfacts_circuit_failure_threshold,
+            recovery_seconds=settings.openfoodfacts_circuit_recovery_seconds,
+        )
+        off_source = OpenFoodFactsSource(
+            environment=settings.openfoodfacts_environment,
+            contact_email=settings.openfoodfacts_contact_email,
+            app_name=settings.openfoodfacts_app_name,
+            production_base_url=settings.openfoodfacts_production_base_url,
+            staging_base_url=settings.openfoodfacts_staging_base_url,
+            prices_base_url=settings.openfoodfacts_prices_base_url,
+            staging_username=settings.openfoodfacts_staging_username,
+            staging_password=settings.openfoodfacts_staging_password,
+            require_contact_email=(settings.environment != "test"),
+            timeout_seconds=settings.openfoodfacts_timeout_seconds,
+            max_retries=settings.openfoodfacts_max_retries,
+            rate_policy=policy,
+        )
+    else:
+        off_source = OpenFoodFactsSource(rate_policy=get_default_openfoodfacts_policy())
+    registry.register(off_source)
     registry.register(PermittedJsonLdSource())
     registry.register(MerchantProductFeedSource())
     registry.register(ShopifyPublicCatalogSource())

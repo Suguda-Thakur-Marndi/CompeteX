@@ -533,23 +533,27 @@ async def test_pricing_analytics_fx_and_historical_index(db_session: AsyncSessio
 @pytest.mark.asyncio
 async def test_frankfurter_fx_provider_mock_and_error_fallback() -> None:
     def _ok_handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path.endswith("/latest")
+        assert request.url.path.endswith("/rate/EUR/USD")
         return httpx.Response(
             200,
-            json={"amount": 1.0, "base": "EUR", "date": "2026-12-14", "rates": {"USD": 1.085}},
+            json={"date": "2026-12-14", "base": "EUR", "quote": "USD", "rate": 1.085},
         )
 
     provider = FrankfurterExchangeRateProvider(
         transport=httpx.MockTransport(_ok_handler),
+        max_retries=0,
     )
     quote = await provider.get_rate(from_currency="EUR", to_currency="USD")
     assert quote.is_available is True
     assert quote.rate == Decimal("1.08500000")
-    assert quote.fx_source == "ECB / Frankfurter API"
+    assert quote.fx_source == "Frankfurter API v2 (Blended)"
+    assert quote.rate_type == "blended"
+    assert quote.api_version == "v2"
     assert quote.rate_timestamp == datetime(2026, 12, 14, 16, 0, tzinfo=UTC)
 
     failing = FrankfurterExchangeRateProvider(
         transport=httpx.MockTransport(lambda _req: httpx.Response(503)),
+        max_retries=0,
     )
     bad = await failing.get_rate(from_currency="EUR", to_currency="USD")
     assert bad.is_available is False

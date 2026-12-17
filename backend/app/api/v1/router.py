@@ -17,7 +17,9 @@ from app.api.v1 import (
     products,
     projects,
     proxies,
+    simulations,
     sources,
+    strategic_intelligence,
 )
 
 api_v1_router = APIRouter()
@@ -36,3 +38,5 @@ api_v1_router.include_router(monitoring.router)
 api_v1_router.include_router(changes.router)
 api_v1_router.include_router(alerts.router)
 api_v1_router.include_router(notifications.router)
+api_v1_router.include_router(strategic_intelligence.router)
+api_v1_router.include_router(simulations.router)

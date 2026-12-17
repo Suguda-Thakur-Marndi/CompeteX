@@ -22,6 +22,7 @@ from app.analytics.pricing import PricingAnalyticsService
 from app.analytics.reviews import ReviewAnalyticsService
 from app.core.config import Settings
 from app.core.exceptions import AppError
+from app.database.session import get_session_factory
 from app.models.agent_research import MarketInsight
 from app.models.analytics import IntelligenceInsight
 from app.models.membership import OrganizationRole
@@ -57,7 +58,9 @@ class AnalyticsService:
         self.settings = settings
         self.redis_client = redis_client
         self.fx_provider = fx_provider or build_exchange_rate_provider(
-            settings, redis_client=redis_client
+            settings,
+            redis_client=redis_client,
+            session_factory=get_session_factory(),
         )
         self.org_repo = OrganizationRepository(session)
         self.stale_days = settings.analytics_stale_days
@@ -132,7 +135,11 @@ class AnalyticsService:
                 missing_price_products_count=0,
                 methodology="No active organization workspace selected.",
             )
-        svc = PricingAnalyticsService(fx_provider=self.fx_provider, stale_days=self.stale_days)
+        svc = PricingAnalyticsService(
+            fx_provider=self.fx_provider,
+            stale_days=self.stale_days,
+            fallback_policy=self.settings.fx_historical_fallback_policy,
+        )
         data = await svc.compute_pricing_analytics(
             self.session,
             organization_id=org_id,
@@ -171,7 +178,11 @@ class AnalyticsService:
                 target_currency=target_currency,
                 methodology="No active organization workspace selected.",
             )
-        svc = PricingAnalyticsService(fx_provider=self.fx_provider, stale_days=self.stale_days)
+        svc = PricingAnalyticsService(
+            fx_provider=self.fx_provider,
+            stale_days=self.stale_days,
+            fallback_policy=self.settings.fx_historical_fallback_policy,
+        )
         data = await svc.compute_pricing_history(
             self.session,
             organization_id=org_id,

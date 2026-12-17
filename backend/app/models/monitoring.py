@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -332,11 +333,14 @@ class DetectedChange(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     percentage_diff: Mapped[Decimal | None] = mapped_column(Numeric(9, 2), nullable=True)
     currency_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
-    fx_source: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(160), nullable=True)
     exchange_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
     exchange_rate_timestamp: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    exchange_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fx_rate_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    fx_provider_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     evidence_ref: Mapped[str | None] = mapped_column(String(500), nullable=True)

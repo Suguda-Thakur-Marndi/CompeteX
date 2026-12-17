@@ -62,6 +62,20 @@ class PriceValidator:
                 None,
             )
 
+        if not candidate.is_verified_market_price:
+            provenance_note = candidate.price_provenance or "Community-contributed price sighting"
+            return (
+                ValidationReport(
+                    status=DataQualityStatus.PARTIAL,
+                    is_valid=True,
+                    issues=[
+                        f"{provenance_note}: treated as unverified sighting, not a verified "
+                        "retail market price"
+                    ],
+                ),
+                normalized,
+            )
+
         return (
             ValidationReport(status=DataQualityStatus.VALID, is_valid=True, issues=[]),
             normalized,

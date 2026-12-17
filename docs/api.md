@@ -138,3 +138,20 @@ All monitoring, change, alert, and notification routes require Bearer authentica
 | `PATCH` | `/api/v1/notifications/preferences` | Bearer | Update notification routing preferences |
 | `POST` | `/api/v1/notifications/{notification_id}/read` | Bearer | Mark single notification read |
 | `POST` | `/api/v1/notifications/read-all` | Bearer | Mark all workspace notifications read |
+
+## Phase 6: Strategic Intelligence, Recommendations & Executive Reports
+
+| Method | Endpoint | Auth / Role | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/strategic-intelligence/refresh` | Member+ | Synthesize and persist strategic snapshot + recommendations |
+| `GET` | `/api/v1/strategic-intelligence/overview` | Viewer+ | Executive summary, counts, confidence breakdown, top recommendations |
+| `GET` | `/api/v1/strategic-intelligence/competitors` | Viewer+ | Module B strengths, weaknesses, and unobserved gaps |
+| `GET` | `/api/v1/strategic-intelligence/pricing-strategies` | Viewer+ | Module C advisory pricing postures with FX provenance |
+| `GET` | `/api/v1/strategic-intelligence/product-positioning` | Viewer+ | Module D tri-state attribute gap matrices |
+| `GET` | `/api/v1/strategic-intelligence/customer-needs` | Viewer+ | Module E verified review needs with honest sample threshold state |
+| `GET` | `/api/v1/strategic-intelligence/recommendations` | Viewer+ | Filterable priority recommendations |
+| `PATCH` | `/api/v1/strategic-intelligence/recommendations/{id}` | Member+ | Human review triage (`open`, `reviewed`, `accepted`, `dismissed`) |
+| `GET` | `/api/v1/strategic-intelligence/reports` | Viewer+ | List generated executive strategy reports |
+| `POST` | `/api/v1/strategic-intelligence/reports` | Member+ | Compile and persist executive report |
+| `GET` | `/api/v1/strategic-intelligence/reports/{id}` | Viewer+ | Retrieve full report brief |
+| `GET` | `/api/v1/strategic-intelligence/reports/{id}/export` | Viewer+ | Export report (`?format=markdown\|html\|json\|pdf`) |

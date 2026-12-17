@@ -35,6 +35,7 @@ class BaseSource(ABC):
     supported_methods: tuple[CollectionMethod, ...]
     requires_proxy: bool = False
     permissions_notes: str = ""
+    config_metadata: dict[str, Any] = {}
 
     @abstractmethod
     def validate_configuration(self, request: CollectionRequest) -> None:
@@ -100,4 +101,5 @@ class BaseSource(ABC):
             "supported_methods": [method.value for method in self.supported_methods],
             "requires_proxy": self.requires_proxy,
             "permissions_notes": self.permissions_notes,
+            "config_metadata": dict(self.config_metadata),
         }

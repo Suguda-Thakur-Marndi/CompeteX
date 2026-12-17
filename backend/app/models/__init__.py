@@ -31,6 +31,7 @@ from app.models.collection_job import (
     RawEvidenceMetadata,
 )
 from app.models.competitor import Competitor
+from app.models.exchange_rate import ExchangeRateObservation
 from app.models.market import Market
 from app.models.membership import OrganizationMembership, OrganizationRole
 from app.models.monitoring import (
@@ -56,6 +57,33 @@ from app.models.price_observation import PriceObservation
 from app.models.product import DataQualityStatus, Product, ProductVariant
 from app.models.research_project import ProjectStatus, ResearchProject
 from app.models.research_source import ResearchSource
+from app.models.simulation import (
+    AssumptionSourceType,
+    SimulationAssumption,
+    SimulationComparison,
+    SimulationComparisonItem,
+    SimulationResult,
+    SimulationRun,
+    SimulationRunStatus,
+    SimulationScenario,
+    SimulationScenarioStatus,
+    SimulationScenarioType,
+    SimulationValueStatus,
+)
+from app.models.strategic_intelligence import (
+    CompetitorStrategyProfile,
+    ConfidenceTier,
+    ExecutiveReport,
+    FeaturePresenceState,
+    PricingStrategyRecommendation,
+    ProductPositioningAnalysis,
+    RecommendationCategory,
+    RecommendationPriority,
+    RecommendationStatus,
+    StrategicAnalysisRun,
+    StrategicRecommendation,
+    StrategyPosture,
+)
 from app.models.user import User
 
 __all__ = [
@@ -66,15 +94,21 @@ __all__ = [
     "AlertRule",
     "AlertSeverity",
     "AlertStatus",
+    "AssumptionSourceType",
     "ChangeCategory",
     "CollectionError",
     "CollectionJob",
     "CollectionJobStatus",
     "Competitor",
     "CompetitorBenchmark",
+    "CompetitorStrategyProfile",
+    "ConfidenceTier",
     "DataQualityStatus",
     "DetectedChange",
     "DiscoveredCompetitor",
+    "ExchangeRateObservation",
+    "ExecutiveReport",
+    "FeaturePresenceState",
     "InsightType",
     "IntelligenceInsight",
     "Market",
@@ -96,13 +130,18 @@ __all__ = [
     "OrganizationRole",
     "PriceObservation",
     "PricingAnalyticsSnapshot",
+    "PricingStrategyRecommendation",
     "Product",
     "ProductFeatureComparison",
     "ProductMatchResult",
+    "ProductPositioningAnalysis",
     "ProductVariant",
     "ProjectStatus",
     "QAStatus",
     "RawEvidenceMetadata",
+    "RecommendationCategory",
+    "RecommendationPriority",
+    "RecommendationStatus",
     "ResearchDepth",
     "ResearchEvidenceReference",
     "ResearchExecution",
@@ -111,5 +150,18 @@ __all__ = [
     "ResearchProject",
     "ResearchSource",
     "ReviewTopic",
+    "SimulationAssumption",
+    "SimulationComparison",
+    "SimulationComparisonItem",
+    "SimulationResult",
+    "SimulationRun",
+    "SimulationRunStatus",
+    "SimulationScenario",
+    "SimulationScenarioStatus",
+    "SimulationScenarioType",
+    "SimulationValueStatus",
+    "StrategicAnalysisRun",
+    "StrategicRecommendation",
+    "StrategyPosture",
     "User",
 ]

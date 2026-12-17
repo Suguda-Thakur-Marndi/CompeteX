@@ -5,12 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from app.analytics.common import ensure_utc
+from app.analytics.currency_conversion import apply_exchange_rate_quote
 from app.analytics.fx_provider import BaseExchangeRateProvider
 from app.models.monitoring import MonitoringCheckpoint
 from app.models.price_observation import PriceObservation
@@ -48,6 +49,9 @@ class DetectedChangeCandidate:
     verification_status: str
     summary: str
     change_fingerprint: str
+    exchange_rate_date: date | None = None
+    fx_rate_type: str | None = None
+    fx_provider_key: str | None = None
 
 
 def build_change_fingerprint(
@@ -103,6 +107,17 @@ async def detect_pricing_changes(
     obs_ts = ensure_utc(latest_obs.observed_at)
     changes: list[DetectedChangeCandidate] = []
 
+    if (
+        checkpoint.last_observation_id is not None
+        and checkpoint.last_observation_id == latest_obs.id
+        and checkpoint.last_price_amount is not None
+        and checkpoint.last_currency_code
+        and Decimal(str(checkpoint.last_price_amount)).quantize(Decimal("0.0001")) == new_amt
+        and checkpoint.last_currency_code.strip().upper() == new_curr
+    ):
+        # Same persisted observation already checkpointed; FX updates never emit false alerts.
+        return []
+
     if checkpoint.last_price_amount is not None and checkpoint.last_currency_code:
         prev_raw = Decimal(str(checkpoint.last_price_amount)).quantize(Decimal("0.0001"))
         prev_curr = checkpoint.last_currency_code.strip().upper()
@@ -111,17 +126,39 @@ async def detect_pricing_changes(
         fx_source: str | None = None
         fx_rate: Decimal | None = None
         fx_ts: datetime | None = None
+        fx_date: date | None = None
+        fx_rate_type: str | None = None
+        fx_provider_key: str | None = None
         verification = "verified"
+        change_basis = "native_merchant_price"
 
         if prev_curr != new_curr:
-            quote = await fx_provider.get_rate(from_currency=prev_curr, to_currency=new_curr)
-            if quote.is_available and quote.rate is not None:
-                comparable_prev = (prev_raw * quote.rate).quantize(Decimal("0.0001"))
-                fx_source = quote.fx_source
-                fx_rate = quote.rate
-                fx_ts = quote.rate_timestamp
+            change_basis = "converted_currency_comparison"
+            today_utc = datetime.now(UTC).date()
+            req_date = obs_ts.date() if (obs_ts is not None and obs_ts.date() < today_utc) else None
+            quote = await fx_provider.get_rate(
+                from_currency=prev_curr,
+                to_currency=new_curr,
+                observation_date=req_date,
+            )
+            conv = apply_exchange_rate_quote(
+                amount=prev_raw,
+                from_currency=prev_curr,
+                to_currency=new_curr,
+                quote=quote,
+                requested_date=req_date,
+            )
+            if conv.converted_amount_analytics is not None and conv.exchange_rate is not None:
+                comparable_prev = conv.converted_amount_analytics
+                fx_source = conv.fx_source
+                fx_rate = conv.exchange_rate
+                fx_ts = conv.rate_timestamp
+                fx_date = conv.observation_date
+                fx_rate_type = conv.rate_type
+                fx_provider_key = conv.provider_key
             else:
                 comparable_prev = None
+                fx_source = conv.fx_source
                 verification = "unverified_fx"
 
         if comparable_prev is not None and comparable_prev != new_amt:
@@ -133,8 +170,22 @@ async def detect_pricing_changes(
             change_type = "price_increased" if abs_diff > Decimal("0") else "price_decreased"
             abs_pct = abs(pct_diff) if pct_diff is not None else Decimal("0")
             severity = _price_severity(abs_pct, significant_pct=significant_pct)
-            prev_payload = {"price_amount": str(prev_raw), "currency_code": prev_curr}
-            new_payload = {"price_amount": str(new_amt), "currency_code": new_curr}
+            prev_payload: dict[str, Any] = {
+                "price_amount": str(prev_raw),
+                "currency_code": prev_curr,
+                "change_basis": change_basis,
+            }
+            new_payload: dict[str, Any] = {
+                "price_amount": str(new_amt),
+                "currency_code": new_curr,
+                "change_basis": change_basis,
+            }
+            if change_basis == "converted_currency_comparison":
+                prev_payload["converted_comparison_amount"] = str(comparable_prev)
+                if fx_date is not None:
+                    new_payload["exchange_rate_date"] = fx_date.isoformat()
+                if fx_rate_type is not None:
+                    new_payload["fx_rate_type"] = fx_rate_type
             fp = build_change_fingerprint(
                 config_id=config_id,
                 target_id=target_id,
@@ -166,6 +217,9 @@ async def detect_pricing_changes(
                     fx_source=fx_source,
                     exchange_rate_used=fx_rate,
                     exchange_rate_timestamp=fx_ts,
+                    exchange_rate_date=fx_date,
+                    fx_rate_type=fx_rate_type,
+                    fx_provider_key=fx_provider_key,
                     source_url=latest_obs.source_url,
                     evidence_ref=str(latest_obs.id),
                     observation_timestamp=obs_ts,
@@ -210,6 +264,9 @@ async def detect_pricing_changes(
                         fx_source=fx_source,
                         exchange_rate_used=fx_rate,
                         exchange_rate_timestamp=fx_ts,
+                        exchange_rate_date=fx_date,
+                        fx_rate_type=fx_rate_type,
+                        fx_provider_key=fx_provider_key,
                         source_url=latest_obs.source_url,
                         evidence_ref=str(latest_obs.id),
                         observation_timestamp=obs_ts,

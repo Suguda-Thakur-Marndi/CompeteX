@@ -46,7 +46,7 @@ class JobManager:
         self.settings = settings
         self.session_factory = session_factory
         self.redis_client = redis_client
-        self.registry = registry or build_default_registry()
+        self.registry = registry or build_default_registry(settings)
         self.proxy_manager = proxy_manager or ProxyManager(settings)
         self.http_client = http_client or AsyncHttpCollectionClient(
             user_agent=settings.collection_user_agent,

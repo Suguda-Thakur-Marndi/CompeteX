@@ -50,6 +50,10 @@ class ResearchSourceRepository:
     async def upsert_from_descriptor(self, descriptor: dict[str, Any]) -> ResearchSource:
         existing = await self.get_by_key(descriptor["source_key"])
         if existing is not None:
+            if descriptor.get("permissions_notes"):
+                existing.permissions_notes = descriptor["permissions_notes"]
+            if descriptor.get("config_metadata"):
+                existing.config_metadata = dict(descriptor["config_metadata"])
             return existing
         source = ResearchSource(
             source_key=descriptor["source_key"],
@@ -60,7 +64,7 @@ class ResearchSourceRepository:
             supported_methods=descriptor["supported_methods"],
             requires_proxy=descriptor["requires_proxy"],
             permissions_notes=descriptor.get("permissions_notes"),
-            config_metadata={},
+            config_metadata=dict(descriptor.get("config_metadata") or {}),
         )
         self.session.add(source)
         await self.session.flush()

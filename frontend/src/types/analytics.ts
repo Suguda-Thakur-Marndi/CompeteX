@@ -4,6 +4,18 @@ export interface FxQuoteUsed {
   rate: string | null
   fx_source: string | null
   rate_timestamp: string | null
+  observation_date?: string | null
+  provider_key?: string | null
+  rate_type?: string | null
+  api_version?: string | null
+  provider_attribution?: Array<{
+    key: string
+    date: string
+    rate: string | null
+    excluded?: boolean
+  }> | null
+  fallback_applied?: boolean
+  fallback_reason?: string | null
   is_available: boolean
   unavailable_reason: string | null
 }
@@ -34,10 +46,16 @@ export interface ProductPricingSummary {
   data_freshness: string
   target_currency: string | null
   converted_current_price: string | null
+  converted_display_price?: string | null
   conversion_status: string
   fx_source: string | null
   exchange_rate_used: string | null
   exchange_rate_timestamp: string | null
+  exchange_rate_date?: string | null
+  fx_rate_type?: string | null
+  fx_provider_key?: string | null
+  fx_fallback_applied?: boolean
+  fx_unavailable_reason?: string | null
   source_url: string
 }
 
@@ -102,10 +120,16 @@ export interface PricingHistoryPoint {
   is_discounted: boolean
   target_currency: string | null
   converted_price_amount: string | null
+  converted_display_amount?: string | null
   conversion_status: string
   fx_source: string | null
   exchange_rate_used: string | null
   exchange_rate_timestamp: string | null
+  exchange_rate_date?: string | null
+  fx_rate_type?: string | null
+  fx_provider_key?: string | null
+  fx_fallback_applied?: boolean
+  fx_unavailable_reason?: string | null
   observed_at: string
   source_url: string
 }
@@ -123,6 +147,7 @@ export interface PricingHistoryResponse {
   limit: number
   offset: number
   target_currency: string | null
+  fx_quotes_used?: FxQuoteUsed[]
   observations: PricingHistoryPoint[]
   pricing_index: PricingIndexPoint[]
   methodology: string

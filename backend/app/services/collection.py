@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.collectors.registry import SourceRegistry, build_default_registry
 from app.collectors.sources.base_source import SourceConfigurationError
+from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.jobs.manager import JobManager
 from app.models.collection_job import CollectionJob, CollectionJobStatus
@@ -51,7 +52,7 @@ class SourceService:
     ) -> None:
         self.session = session
         self.repo = ResearchSourceRepository(session)
-        self.registry = registry or build_default_registry()
+        self.registry = registry or build_default_registry(get_settings())
 
     async def sync_and_list(self) -> list[ResearchSourceRead]:
         for connector in self.registry.list_sources():

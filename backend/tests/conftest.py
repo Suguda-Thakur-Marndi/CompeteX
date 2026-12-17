@@ -63,7 +63,12 @@ async def db_session(prepare_test_database: None) -> AsyncIterator[AsyncSession]
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE notification_deliveries, notification_preferences, "
+                "TRUNCATE TABLE simulation_comparison_items, simulation_comparisons, "
+                "simulation_results, simulation_runs, simulation_assumptions, "
+                "simulation_scenarios, executive_reports, strategic_recommendations, "
+                "product_positioning_analyses, pricing_strategy_recommendations, "
+                "competitor_strategy_profiles, strategic_analysis_runs, "
+                "notification_deliveries, notification_preferences, "
                 "alert_events, alert_rules, detected_changes, monitoring_checkpoints, "
                 "monitoring_executions, monitoring_configurations, "
                 "intelligence_insights, market_opportunities, "
@@ -71,7 +76,7 @@ async def db_session(prepare_test_database: None) -> AsyncIterator[AsyncSession]
                 "pricing_analytics_snapshots, research_evidence_references, market_insights, "
                 "product_match_results, discovered_competitors, agent_execution_events, "
                 "agent_runs, research_plans, research_executions, "
-                "price_observations, product_variants, products, "
+                "price_observations, exchange_rate_observations, product_variants, products, "
                 "raw_evidence_metadata, collection_errors, collection_jobs, competitors, "
                 "research_sources, research_projects, organization_memberships, "
                 "organizations, markets, users RESTART IDENTITY CASCADE"

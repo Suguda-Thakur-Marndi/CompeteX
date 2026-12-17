@@ -6,6 +6,10 @@ import { AppLayout } from '@/layouts/AppLayout'
 import { createQueryClient } from '@/lib/queryClient'
 import { AiInsightsPage } from '@/pages/AiInsightsPage'
 import { AlertCenterPage } from '@/pages/AlertCenterPage'
+import { ExecutiveReportDetailPage } from '@/pages/ExecutiveReportDetailPage'
+import { ExecutiveReportsPage } from '@/pages/ExecutiveReportsPage'
+import { RecommendationsPage } from '@/pages/RecommendationsPage'
+import { StrategyCenterPage } from '@/pages/StrategyCenterPage'
 import { ChangeIntelligencePage } from '@/pages/ChangeIntelligencePage'
 import { CompetitorsPage } from '@/pages/CompetitorsPage'
 import { DashboardPage } from '@/pages/DashboardPage'
@@ -23,6 +27,7 @@ import { ResearchHistoryPage } from '@/pages/ResearchHistoryPage'
 import { ResearchWorkspacePage } from '@/pages/ResearchWorkspacePage'
 import { ReviewIntelligencePage } from '@/pages/ReviewIntelligencePage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { SimulationsPage } from '@/pages/SimulationsPage'
 
 const defaultQueryClient = createQueryClient()
 
@@ -48,6 +53,11 @@ export function AppRoutes() {
           <Route path="/monitoring/:id" element={<MonitoringDetailPage />} />
           <Route path="/changes" element={<ChangeIntelligencePage />} />
           <Route path="/alerts" element={<AlertCenterPage />} />
+        <Route path="/strategy" element={<StrategyCenterPage />} />
+        <Route path="/recommendations" element={<RecommendationsPage />} />
+        <Route path="/reports" element={<ExecutiveReportsPage />} />
+        <Route path="/reports/:id" element={<ExecutiveReportDetailPage />} />
+          <Route path="/simulations" element={<SimulationsPage />} />
           <Route path="/history" element={<ResearchHistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/notifications" element={<NotificationSettingsPage />} />

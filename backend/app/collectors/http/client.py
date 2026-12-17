@@ -10,6 +10,12 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.collectors.http.rate_limiter import (
+    CircuitBreaker,
+    RateLimitCircuitOpenError,
+    SlidingWindowRateLimiter,
+    compute_exponential_backoff_with_jitter,
+)
 from app.core.exceptions import AppError
 from app.proxy.config import ProxyEndpoint
 
@@ -95,24 +101,39 @@ class AsyncHttpCollectionClient:
         *,
         params: Mapping[str, str | int] | None = None,
         headers: Mapping[str, str] | None = None,
+        auth: tuple[str, str] | None = None,
         proxy: ProxyEndpoint | None = None,
         cancel_event: asyncio.Event | None = None,
         min_interval_override: float | None = None,
+        timeout_override: float | None = None,
+        max_retries_override: int | None = None,
+        rate_limiter: SlidingWindowRateLimiter | None = None,
+        rate_limit_key: str | None = None,
+        circuit_breaker: CircuitBreaker | None = None,
+        circuit_breaker_key: str | None = None,
+        allowed_status_codes: tuple[int, ...] = (),
     ) -> HttpFetchResponse:
         """Perform a bounded, rate-limited GET request with explicit status validation."""
         request_headers = {"User-Agent": self.user_agent, "Accept": "application/json, text/html"}
         if headers:
             request_headers.update(headers)
 
+        effective_timeout = (
+            timeout_override if timeout_override is not None else self.timeout_seconds
+        )
         timeout = httpx.Timeout(
-            connect=min(10.0, self.timeout_seconds),
-            read=self.timeout_seconds,
-            write=min(10.0, self.timeout_seconds),
+            connect=min(10.0, effective_timeout),
+            read=effective_timeout,
+            write=min(10.0, effective_timeout),
             pool=5.0,
         )
         limits = httpx.Limits(max_connections=20, max_keepalive_connections=10)
         proxy_url = proxy.authenticated_url if proxy is not None else None
         host = urlparse(url).netloc.lower()
+        breaker_key = circuit_breaker_key or host
+        effective_retries = (
+            max(0, max_retries_override) if max_retries_override is not None else self.max_retries
+        )
         interval = (
             min_interval_override
             if min_interval_override is not None
@@ -120,9 +141,27 @@ class AsyncHttpCollectionClient:
         )
 
         last_exc: Exception | None = None
-        for attempt in range(self.max_retries + 1):
+        for attempt in range(effective_retries + 1):
             self._ensure_not_cancelled(cancel_event, url)
-            await self._wait_for_host_slot(host, interval, cancel_event)
+            if circuit_breaker is not None:
+                try:
+                    circuit_breaker.ensure_closed(breaker_key, target_url=url)
+                except RateLimitCircuitOpenError as exc:
+                    raise HttpCollectionError(
+                        exc.message,
+                        code=exc.code,
+                        status_code=503,
+                        target_url=url,
+                        retryable=True,
+                    ) from exc
+
+            if rate_limiter is not None and rate_limit_key:
+                try:
+                    await rate_limiter.acquire(rate_limit_key, cancel_event=cancel_event)
+                except asyncio.CancelledError as exc:
+                    raise CollectionCancelledError(target_url=url) from exc
+            else:
+                await self._wait_for_host_slot(host, interval, cancel_event)
 
             try:
                 async with (
@@ -131,6 +170,7 @@ class AsyncHttpCollectionClient:
                         timeout=timeout,
                         limits=limits,
                         follow_redirects=True,
+                        auth=auth,
                         proxy=proxy_url if self._custom_transport is None else None,
                         transport=self._custom_transport,
                     ) as client,
@@ -146,20 +186,23 @@ class AsyncHttpCollectionClient:
                         retryable=False,
                     )
 
-                if response.status_code in _RETRYABLE_STATUS_CODES and attempt < self.max_retries:
-                    delay = self._compute_backoff(attempt, response.headers.get("Retry-After"))
-                    logger.warning(
-                        "Transient HTTP %s for host=%s attempt=%s/%s; retrying in %.2fs",
-                        response.status_code,
-                        host,
-                        attempt + 1,
-                        self.max_retries + 1,
-                        delay,
-                    )
-                    await self._cancellable_sleep(delay, cancel_event, url)
-                    continue
+                if response.status_code in _RETRYABLE_STATUS_CODES:
+                    if circuit_breaker is not None:
+                        circuit_breaker.record_failure(breaker_key)
+                    if attempt < effective_retries:
+                        delay = self._compute_backoff(attempt, response.headers.get("Retry-After"))
+                        logger.warning(
+                            "Transient HTTP %s for host=%s attempt=%s/%s; retrying in %.2fs",
+                            response.status_code,
+                            host,
+                            attempt + 1,
+                            effective_retries + 1,
+                            delay,
+                        )
+                        await self._cancellable_sleep(delay, cancel_event, url)
+                        continue
 
-                if response.status_code >= 400:
+                if response.status_code >= 400 and response.status_code not in allowed_status_codes:
                     raise HttpCollectionError(
                         f"Source returned HTTP {response.status_code}",
                         code=f"SOURCE_HTTP_{response.status_code}",
@@ -167,6 +210,9 @@ class AsyncHttpCollectionClient:
                         target_url=str(response.url),
                         retryable=response.status_code in _RETRYABLE_STATUS_CODES,
                     )
+
+                if circuit_breaker is not None:
+                    circuit_breaker.record_success(breaker_key)
 
                 content_type = response.headers.get("content-type", "application/octet-stream")
                 logger.info(
@@ -186,22 +232,26 @@ class AsyncHttpCollectionClient:
                 )
             except (httpx.TimeoutException, httpx.TransportError) as exc:
                 last_exc = exc
-                if attempt < self.max_retries:
+                if circuit_breaker is not None:
+                    circuit_breaker.record_failure(breaker_key)
+                if attempt < effective_retries:
                     delay = self._compute_backoff(attempt)
                     logger.warning(
                         "HTTP transport error host=%s err=%s attempt=%s/%s; retrying in %.2fs",
                         host,
                         type(exc).__name__,
                         attempt + 1,
-                        self.max_retries + 1,
+                        effective_retries + 1,
                         delay,
                     )
                     await self._cancellable_sleep(delay, cancel_event, url)
                     continue
+                is_timeout = isinstance(exc, httpx.TimeoutException)
                 raise HttpCollectionError(
-                    f"HTTP transport error after {attempt + 1} attempts: {type(exc).__name__}",
-                    code="HTTP_TRANSPORT_ERROR",
-                    status_code=502,
+                    f"HTTP {'timeout' if is_timeout else 'transport'} error after "
+                    f"{attempt + 1} attempts: {type(exc).__name__}",
+                    code="HTTP_TIMEOUT" if is_timeout else "HTTP_TRANSPORT_ERROR",
+                    status_code=504 if is_timeout else 502,
                     target_url=url,
                     retryable=True,
                 ) from exc
@@ -234,14 +284,13 @@ class AsyncHttpCollectionClient:
 
     @staticmethod
     def _compute_backoff(attempt: int, retry_after_header: str | None = None) -> float:
-        if retry_after_header:
-            try:
-                parsed = float(retry_after_header)
-                if 0 < parsed <= 30:
-                    return parsed
-            except ValueError:
-                pass
-        return min(10.0, 0.5 * (2**attempt))
+        return compute_exponential_backoff_with_jitter(
+            attempt,
+            retry_after_header=retry_after_header,
+            base_seconds=0.5,
+            max_seconds=30.0,
+            jitter=True,
+        )
 
     @staticmethod
     def _ensure_not_cancelled(cancel_event: asyncio.Event | None, target: str) -> None:

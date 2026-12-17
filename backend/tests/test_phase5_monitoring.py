@@ -299,7 +299,7 @@ async def test_pricing_availability_product_catalog_and_quality_change_detection
         transport=httpx.MockTransport(
             lambda _req: httpx.Response(
                 200,
-                json={"amount": 1.0, "base": "USD", "date": "2026-12-14", "rates": {"EUR": 0.80}},
+                json={"date": "2026-12-14", "base": "USD", "quote": "EUR", "rate": 0.80},
             )
         )
     )
@@ -392,7 +392,8 @@ async def test_pricing_availability_product_catalog_and_quality_change_detection
     # Confirm pricing FX provenance, stockout, metadata, catalog discovery, and data quality changes
     assert any(
         c.change_type == "price_decreased"
-        and c.fx_source == "ECB / Frankfurter API"
+        and c.fx_source == "Frankfurter API v2 (Blended)"
+        and c.fx_rate_type == "blended"
         and c.percentage_diff == Decimal("-25.00")
         for c in confirmed_changes
     )

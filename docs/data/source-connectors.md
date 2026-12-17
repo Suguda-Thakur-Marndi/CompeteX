@@ -13,18 +13,21 @@ All connectors implement `backend/app/collectors/sources/base_source.py` and reg
 
 ## Registered Connectors (Phase 2)
 
-### 1. `open_food_facts` — Open Food Facts & Open Prices API
+### 1. `open_food_facts` — Open Food Facts API v3.6 & Open Prices API
 - **Type:** `api` (`CollectionMethod.API`)
-- **Base URLs:** `https://prices.openfoodfacts.org` (Open Prices v1) and `https://world.openfoodfacts.org` (Open Food Facts Product v2)
-- **License & Permissions:** Open Database License (ODbL). Public read endpoints require a descriptive `User-Agent` header (`COLLECTION_USER_AGENT`) and polite request pacing (`COLLECTION_RATE_LIMIT_SECONDS`).
+- **Base URLs:**
+  - Product API v3.6 Production: `https://world.openfoodfacts.org`
+  - Product API v3.6 Staging: `https://world.openfoodfacts.net` (default in dev/staging; supports optional HTTP Basic Auth)
+  - Open Prices v1: `https://prices.openfoodfacts.org`
+- **License & Permissions:** Open Database License (`ODbL-1.0`) for database schema/structure, Database Contents License (`DbCL-1.0`) for individual database entries, and `CC-BY-SA` for product images. Requires `User-Agent: CompeteXAI/1.0 (CONTACT_EMAIL)` (`OPENFOODFACTS_CONTACT_EMAIL`), enforces **15 req/min/IP** for product reads and **10 req/min/IP** for search requests, prohibits search-as-you-type, recommends bulk JSONL/CSV dumps for large datasets, and requests submission of the [Open Food Facts API usage form](https://forms.gle/hwaeqBfs8ywwhbTg8).
 - **Supported Initial Markets:** `IN` (INR), `US` (USD), `GB` (GBP), `DE` (EUR)
 - **Capabilities:**
-  - Barcode lookup (`8`–`14` digit GTIN/EAN/UPC) via Open Food Facts v2 `/api/v2/product/{code}.json` + Open Prices `/api/v1/prices`
-  - Product keyword search via Open Prices `/api/v1/products?product_name__like=...`
+  - Barcode lookup (`8`–`14` digit GTIN/EAN/UPC) via Open Food Facts API v3.6 `/api/v3/product/{code}` + Open Prices `/api/v1/prices`
+  - Product keyword search via Open Prices `/api/v1/products?product_name__like=...` (does not assume v2 `/api/v2/search` is available in v3)
   - Currency-scoped recent price feed via Open Prices `/api/v1/prices?currency=...`
 - **Known Source Limitations:**
-  - Product-name search on `world.openfoodfacts.org/api/v2/search` requires an authenticated Open Food Facts account due to anti-scraper restrictions, so keyword & currency discovery routes through the unauthenticated Open Prices API (`prices.openfoodfacts.org/api/v1/`).
-  - Crowdsourced grocery records may omit `brand`, `description`, or `specifications`; missing fields remain `null`.
+  - Open Food Facts records are community-contributed and may be incomplete or inaccurate; omitted fields remain `null`/`unknown_not_observed`.
+  - Open Prices sightings represent community-submitted observations (`data_quality_status="partial"`, `is_verified_market_price=False`, `availability=None`), never verified live merchant checkout prices.
 
 ### 2. `permitted_jsonld` — Permitted Structured Webpage (JSON-LD)
 - **Type:** `feed` (`CollectionMethod.HTTP` or `CollectionMethod.BROWSER` via Playwright)

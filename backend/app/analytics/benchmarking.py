@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -18,6 +18,7 @@ from app.analytics.common import (
     ensure_utc,
     extract_product_rating,
 )
+from app.analytics.currency_conversion import FallbackPolicy, apply_exchange_rate_quote
 from app.analytics.fx_provider import BaseExchangeRateProvider, ExchangeRateQuote
 from app.models.competitor import Competitor
 from app.models.price_observation import PriceObservation
@@ -39,9 +40,11 @@ class CompetitorBenchmarkingService:
         *,
         fx_provider: BaseExchangeRateProvider,
         stale_days: int = 30,
+        fallback_policy: FallbackPolicy = "strict",
     ) -> None:
         self.fx_provider = fx_provider
         self.stale_days = stale_days
+        self.fallback_policy: FallbackPolicy = fallback_policy
 
     async def compute_benchmarks(
         self,
@@ -107,23 +110,40 @@ class CompetitorBenchmarkingService:
             if prod.competitor_id is not None:
                 products_by_comp[prod.competitor_id].append(prod)
 
-        fx_cache: dict[tuple[str, str], ExchangeRateQuote] = {}
+        fx_cache: dict[tuple[str, str, date | None], ExchangeRateQuote] = {}
+        today_utc = datetime.now(UTC).date()
 
-        async def _convert_price(amount: Decimal, src_curr: str) -> tuple[Decimal | None, str]:
+        async def _convert_price(
+            amount: Decimal, src_curr: str, obs_dt: datetime | None
+        ) -> tuple[Decimal | None, str]:
             curr = src_curr.upper()
             if not norm_target_curr:
                 return amount, curr
             if curr == norm_target_curr:
                 return amount, norm_target_curr
-            key = (curr, norm_target_curr)
+            obs_utc = ensure_utc(obs_dt)
+            req_date: date | None = (
+                obs_utc.date() if (obs_utc is not None and obs_utc.date() < today_utc) else None
+            )
+            key = (curr, norm_target_curr, req_date)
             if key not in fx_cache:
                 fx_cache[key] = await self.fx_provider.get_rate(
                     from_currency=curr,
                     to_currency=norm_target_curr,
+                    observation_date=req_date,
+                    fallback_policy=self.fallback_policy,
                 )
             quote = fx_cache[key]
-            if quote.is_available and quote.rate is not None:
-                return (amount * quote.rate).quantize(Decimal("0.0001")), norm_target_curr
+            conv = apply_exchange_rate_quote(
+                amount=amount,
+                from_currency=curr,
+                to_currency=norm_target_curr,
+                quote=quote,
+                requested_date=req_date,
+                fallback_policy=self.fallback_policy,
+            )
+            if conv.converted_amount_analytics is not None:
+                return conv.converted_amount_analytics, norm_target_curr
             return None, curr
 
         benchmarks: list[dict[str, Any]] = []
@@ -187,7 +207,9 @@ class CompetitorBenchmarkingService:
                     if lp_ts and (latest_obs_ts is None or lp_ts > latest_obs_ts):
                         latest_obs_ts = lp_ts
                     conv_amt, eff_curr = await _convert_price(
-                        latest_price.price_amount, latest_price.currency_code
+                        latest_price.price_amount,
+                        latest_price.currency_code,
+                        latest_price.observed_at,
                     )
                     if conv_amt is not None:
                         price_values_by_curr[eff_curr].append(conv_amt)
@@ -283,6 +305,25 @@ class CompetitorBenchmarkingService:
             "limit": limit,
             "offset": offset,
             "target_currency": norm_target_curr,
+            "fx_quotes_used": [
+                {
+                    "from_currency": q.base_currency,
+                    "to_currency": q.quote_currency,
+                    "rate": str(q.rate) if q.rate is not None else None,
+                    "fx_source": q.fx_source,
+                    "rate_timestamp": q.rate_timestamp.isoformat() if q.rate_timestamp else None,
+                    "observation_date": (
+                        q.observation_date.isoformat() if q.observation_date else None
+                    ),
+                    "provider_key": q.provider_key,
+                    "rate_type": q.rate_type,
+                    "api_version": q.api_version,
+                    "fallback_applied": q.fallback_applied,
+                    "is_available": q.is_available,
+                    "unavailable_reason": q.unavailable_reason,
+                }
+                for q in fx_cache.values()
+            ],
             "benchmarks": benchmarks[offset : offset + limit],
             "methodology": BENCHMARK_METHODOLOGY,
             "limitations": [

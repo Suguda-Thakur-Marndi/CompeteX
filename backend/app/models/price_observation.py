@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Uuid, func
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, UUIDPrimaryKeyMixin
@@ -76,6 +76,20 @@ class PriceObservation(UUIDPrimaryKeyMixin, Base):
     exchange_rate_used: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
     exchange_rate_timestamp: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
+        nullable=True,
+    )
+    exchange_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fx_source: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    fx_rate_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    fx_provider_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    exchange_rate_observation_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(
+            "exchange_rate_observations.id",
+            name="fk_price_obs_fx_obs_id",
+            ondelete="SET NULL",
+        ),
+        index=True,
         nullable=True,
     )
     conversion_status: Mapped[str] = mapped_column(String(32), default="native", nullable=False)

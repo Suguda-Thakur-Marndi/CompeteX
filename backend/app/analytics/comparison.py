@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -17,6 +18,7 @@ from app.analytics.common import (
     extract_product_rating,
     extract_warranty_info,
 )
+from app.analytics.currency_conversion import FallbackPolicy, apply_exchange_rate_quote
 from app.analytics.fx_provider import BaseExchangeRateProvider
 from app.models.price_observation import PriceObservation
 from app.models.product import Product
@@ -31,8 +33,14 @@ COMPARISON_METHODOLOGY = (
 class ProductComparisonService:
     """Generates side-by-side feature, spec, variant, rating, and warranty matrices."""
 
-    def __init__(self, *, fx_provider: BaseExchangeRateProvider) -> None:
+    def __init__(
+        self,
+        *,
+        fx_provider: BaseExchangeRateProvider,
+        fallback_policy: FallbackPolicy = "strict",
+    ) -> None:
         self.fx_provider = fx_provider
+        self.fallback_policy: FallbackPolicy = fallback_policy
 
     async def compute_comparisons(
         self,
@@ -140,6 +148,7 @@ class ProductComparisonService:
     ) -> dict[str, Any]:
         product_cards: list[dict[str, Any]] = []
         all_spec_keys: set[str] = set()
+        norm_target_curr = target_currency.strip().upper() if target_currency else None
 
         for p in items:
             specs = dict(p.specifications or {})
@@ -154,22 +163,66 @@ class ProductComparisonService:
             price_info: dict[str, Any] | None = None
             if lp is not None:
                 curr = lp.currency_code.upper()
+                obs_utc = ensure_utc(lp.observed_at)
+                today_utc = datetime.now(UTC).date()
                 converted: str | None = None
+                converted_display: str | None = None
                 fx_source: str | None = None
-                if target_currency:
-                    q = await self.fx_provider.get_rate(
-                        from_currency=curr, to_currency=target_currency
+                fx_rate: str | None = None
+                fx_ts: str | None = None
+                fx_date: str | None = None
+                fx_rate_type: str | None = None
+                fx_provider_key: str | None = None
+                conversion_status = "native"
+                if norm_target_curr:
+                    req_date: date | None = (
+                        obs_utc.date() if (obs_utc and obs_utc.date() < today_utc) else None
                     )
-                    if q.is_available and q.rate is not None:
-                        converted = str((lp.price_amount * q.rate).quantize(Decimal("0.0001")))
-                        fx_source = q.fx_source
+                    q = await self.fx_provider.get_rate(
+                        from_currency=curr,
+                        to_currency=norm_target_curr,
+                        observation_date=req_date,
+                        fallback_policy=self.fallback_policy,
+                    )
+                    conv = apply_exchange_rate_quote(
+                        amount=lp.price_amount,
+                        from_currency=curr,
+                        to_currency=norm_target_curr,
+                        quote=q,
+                        requested_date=req_date,
+                        fallback_policy=self.fallback_policy,
+                    )
+                    conversion_status = conv.conversion_status
+                    fx_source = conv.fx_source
+                    fx_rate_type = conv.rate_type
+                    fx_provider_key = conv.provider_key
+                    fx_date = conv.observation_date.isoformat() if conv.observation_date else None
+                    fx_ts = conv.rate_timestamp.isoformat() if conv.rate_timestamp else None
+                    if (
+                        conv.converted_amount_analytics is not None
+                        and conv.exchange_rate is not None
+                    ):
+                        converted = str(conv.converted_amount_analytics)
+                        converted_display = (
+                            str(conv.converted_amount)
+                            if conv.converted_amount is not None
+                            else None
+                        )
+                        fx_rate = str(conv.exchange_rate)
                 price_info = {
                     "price_amount": str(lp.price_amount.quantize(Decimal("0.0001"))),
                     "currency_code": curr,
                     "converted_price_amount": converted,
-                    "target_currency": target_currency,
+                    "converted_display_price": converted_display,
+                    "target_currency": norm_target_curr,
+                    "conversion_status": conversion_status,
                     "fx_source": fx_source,
-                    "observed_at": ensure_utc(lp.observed_at).isoformat(),  # type: ignore[union-attr]
+                    "exchange_rate_used": fx_rate,
+                    "exchange_rate_timestamp": fx_ts,
+                    "exchange_rate_date": fx_date,
+                    "fx_rate_type": fx_rate_type,
+                    "fx_provider_key": fx_provider_key,
+                    "observed_at": obs_utc.isoformat(),  # type: ignore[union-attr]
                 }
 
             product_cards.append(
