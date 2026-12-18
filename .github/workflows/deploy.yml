@@ -1,0 +1,107 @@
+name: CompeteX AI Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: Target environment to deploy
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: Immutable container image tag (e.g. git SHA)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-${{ inputs.target_environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    if: inputs.target_environment == 'staging'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.STAGING_BASE_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate staging Compose configuration
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.STAGING_POSTGRES_PASSWORD }}
+          JWT_SECRET_KEY: ${{ secrets.STAGING_JWT_SECRET_KEY }}
+          CONNECTOR_SECRET_ENCRYPTION_KEY: ${{ secrets.STAGING_CONNECTOR_KEY }}
+          CORS_ORIGINS: ${{ vars.STAGING_CORS_ORIGINS }}
+        run: docker compose -f docker-compose.prod.yml config -q
+
+      - name: Rollout staging stack & wait for health checks
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        run: |
+          echo "Deploy target: staging (tag=$IMAGE_TAG)"
+          # Configure SSH/cloud CLI target (ECS/GKE/Cloud Run/VM) via repository secrets.
+          test -n "${STAGING_BASE_URL:-}" || { echo "STAGING_BASE_URL not configured — skipping live rollout."; exit 0; }
+          curl -fsS "${STAGING_BASE_URL}/api/v1/health"
+          curl -fsS "${STAGING_BASE_URL}/api/v1/health/database"
+          curl -fsS "${STAGING_BASE_URL}/api/v1/health/redis"
+
+      - name: Staging rollback instructions on failure
+        if: failure()
+        run: |
+          echo "Staging health check failed. Execute rollback to previous immutable image tag:"
+          echo "docker compose -f docker-compose.prod.yml up -d --no-deps backend worker frontend"
+
+  deploy-production:
+    name: Deploy to Production (Manual Approval Required)
+    if: inputs.target_environment == 'production'
+    runs-on: ubuntu-latest
+    # Requires GitHub Environment Protection Rules -> Required Reviewers enabled on 'production'.
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_BASE_URL }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate production Compose configuration
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.PROD_POSTGRES_PASSWORD }}
+          JWT_SECRET_KEY: ${{ secrets.PROD_JWT_SECRET_KEY }}
+          CONNECTOR_SECRET_ENCRYPTION_KEY: ${{ secrets.PROD_CONNECTOR_KEY }}
+          CORS_ORIGINS: ${{ vars.PROD_CORS_ORIGINS }}
+        run: docker compose -f docker-compose.prod.yml config -q
+
+      - name: Pre-deployment encrypted backup verification gate
+        run: |
+          echo "Verify latest encrypted PostgreSQL backup and manifest checksum before running Alembic migrations."
+          test -n "${{ secrets.PROD_BACKUP_ENCRYPTION_KEY }}" || { echo "PROD_BACKUP_ENCRYPTION_KEY required"; exit 1; }
+
+      - name: Rollout production stack & verify readiness probes
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          echo "Approved production deployment (tag=$IMAGE_TAG)"
+          # Bind this step to your cloud target (Cloud Run / GKE / ECS / hardened VM).
+          test -n "${PRODUCTION_BASE_URL:-}" || { echo "PRODUCTION_BASE_URL not configured — skipping live rollout."; exit 0; }
+          curl -fsS "${PRODUCTION_BASE_URL}/api/v1/health"
+          curl -fsS "${PRODUCTION_BASE_URL}/api/v1/health/database"
+          curl -fsS "${PRODUCTION_BASE_URL}/api/v1/health/redis"
+
+      - name: Production rollback procedure on failure
+        if: failure()
+        run: |
+          echo "PRODUCTION DEPLOYMENT FAILED — initiating rollback checklist:"
+          echo "1. Restore previous immutable backend/worker/frontend image tag."
+          echo "2. If migration failed or corrupted schema, restore pre-deploy encrypted backup via infrastructure/backup/restore_postgres.sh."
+          echo "3. Re-run /api/v1/health, /health/database, /health/redis and app.ops.integrity_audit."

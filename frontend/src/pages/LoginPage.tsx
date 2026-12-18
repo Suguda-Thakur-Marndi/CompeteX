@@ -9,7 +9,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { AuthLayout } from '@/layouts/AuthLayout'
 
 export function LoginPage() {
-  const { isAuthenticated, login } = useAuth()
+  const { isAuthenticated, login, sessionExpiredReason, clearSessionExpiredReason } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || '/'
@@ -26,6 +26,7 @@ export function LoginPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setError(null)
+    clearSessionExpiredReason?.()
     setIsSubmitting(true)
     try {
       await login({ email, password })
@@ -43,6 +44,15 @@ export function LoginPage() {
       subtitle="Access your organization's global competitor intelligence workspace."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {sessionExpiredReason && !error && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200"
+          >
+            {sessionExpiredReason}
+          </div>
+        )}
         {error && <ErrorBanner title="Authentication failed" message={error} />}
         <div className="space-y-1.5">
           <Label htmlFor="login-email">Work Email</Label>

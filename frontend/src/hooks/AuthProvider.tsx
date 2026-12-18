@@ -28,8 +28,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authStorage.getActiveOrganizationId(),
   )
   const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(authStorage.getToken()))
+  const [sessionExpiredReason, setSessionExpiredReason] = useState<string | null>(null)
 
-  const clearSession = useCallback(() => {
+  const clearSessionState = useCallback(() => {
     authStorage.clearToken()
     authStorage.clearActiveOrganizationId()
     setUser(null)
@@ -38,11 +39,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear()
   }, [queryClient])
 
+  const handleSessionExpired = useCallback(() => {
+    clearSessionState()
+    setSessionExpiredReason('Your session has expired. Please sign in again to continue.')
+  }, [clearSessionState])
+
+  const clearSession = useCallback(() => {
+    const token = authStorage.getToken()
+    if (token) {
+      void authService.logout().catch(() => {
+        // Ignore network errors while logging out locally
+      })
+    }
+    setSessionExpiredReason(null)
+    clearSessionState()
+  }, [clearSessionState])
+
+  const clearSessionExpiredReason = useCallback(() => {
+    setSessionExpiredReason(null)
+  }, [])
+
   const applyAuthenticatedState = useCallback(
     (nextUser: User, nextOrgs: OrganizationSummary[], token?: string) => {
       if (token) {
         authStorage.setToken(token)
       }
+      setSessionExpiredReason(null)
       setUser(nextUser)
       setOrganizations(nextOrgs)
       const resolvedId = resolveOrganizationId(nextOrgs, authStorage.getActiveOrganizationId())
@@ -66,16 +88,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await authService.getCurrentUser()
       applyAuthenticatedState(response.user, response.organizations)
     } catch {
-      clearSession()
+      handleSessionExpired()
     } finally {
       setIsLoading(false)
     }
-  }, [applyAuthenticatedState, clearSession])
+  }, [applyAuthenticatedState, handleSessionExpired])
 
   useEffect(() => {
-    setUnauthorizedHandler(clearSession)
+    setUnauthorizedHandler(handleSessionExpired)
     return () => setUnauthorizedHandler(null)
-  }, [clearSession])
+  }, [handleSessionExpired])
 
   useEffect(() => {
     const token = authStorage.getToken()
@@ -92,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!cancelled) {
-          clearSession()
+          handleSessionExpired()
         }
       })
       .finally(() => {
@@ -103,7 +125,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [applyAuthenticatedState, clearSession])
+  }, [applyAuthenticatedState, handleSessionExpired])
 
   const login = useCallback(
     async (payload: LoginPayload) => {
@@ -139,6 +161,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeOrganizationId,
       isAuthenticated: Boolean(user),
       isLoading,
+      sessionExpiredReason,
+      clearSessionExpiredReason,
       setActiveOrganizationId,
       login,
       register,
@@ -151,6 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeOrganization,
       activeOrganizationId,
       isLoading,
+      sessionExpiredReason,
+      clearSessionExpiredReason,
       setActiveOrganizationId,
       login,
       register,

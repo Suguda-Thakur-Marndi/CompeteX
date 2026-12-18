@@ -31,4 +31,9 @@ export const authService = {
       body: { full_name: fullName },
     })
   },
+  logout(): Promise<{ revoked: boolean }> {
+    return apiRequest<{ revoked: boolean }>('/auth/logout', {
+      method: 'POST',
+    })
+  },
 }

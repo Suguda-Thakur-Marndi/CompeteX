@@ -35,6 +35,8 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { NetworkStatusBanner } from '@/components/NetworkStatusBanner'
 import { useAuth } from '@/hooks/useAuth'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
 import { cn } from '@/lib/utils'
@@ -177,7 +179,7 @@ function SidebarNav() {
               CompeteX AI
             </p>
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-              Phase 6 · Strategic Intel
+              Enterprise Intel
             </p>
           </div>
         )}
@@ -289,13 +291,17 @@ function TopTelemetryBar() {
   const anyError = apiHealth.isError || dbHealth.isError || redisHealth.isError
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-border bg-[#0d1422]/85 px-4 sm:px-6">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="flex h-14 items-center justify-between gap-2 border-b border-border bg-[#0d1422]/85 px-3 sm:px-6">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <SidebarTrigger />
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="truncate">{activeOrganization?.name ?? 'Workspace'}</span>
-            <span aria-hidden="true">/</span>
+            <span className="hidden truncate sm:inline">
+              {activeOrganization?.name ?? 'Workspace'}
+            </span>
+            <span className="hidden sm:inline" aria-hidden="true">
+              /
+            </span>
             <span className="truncate font-medium text-slate-200">
               {getRouteLabel(location.pathname)}
             </span>
@@ -303,10 +309,10 @@ function TopTelemetryBar() {
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <div
           className={cn(
-            'flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-[11px]',
+            'flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 font-mono text-[11px] sm:gap-2 sm:px-2.5',
             anyError
               ? 'border-red-500/30 bg-red-500/10 text-red-300'
               : allHealthy
@@ -314,9 +320,16 @@ function TopTelemetryBar() {
                 : 'border-border bg-[#111a2b] text-slate-300',
           )}
         >
-          <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>
-            {anyError ? 'Service Degraded' : allHealthy ? 'Core Systems Online' : 'Checking Telemetry'}
+          <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="sm:hidden">
+            {anyError ? 'Degraded' : allHealthy ? 'Online' : 'Checking'}
+          </span>
+          <span className="hidden sm:inline">
+            {anyError
+              ? 'Service Degraded'
+              : allHealthy
+                ? 'Core Systems Online'
+                : 'Checking Telemetry'}
           </span>
         </div>
       </div>
@@ -325,15 +338,25 @@ function TopTelemetryBar() {
 }
 
 export function AppLayout() {
+  const location = useLocation()
   return (
     <SidebarProvider>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-blue-600 focus:px-3 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
+      >
+        Skip to main content
+      </a>
       <div className="flex min-h-screen w-full bg-background text-foreground">
         <SidebarNav />
         <div className="flex min-w-0 flex-1 flex-col">
+          <NetworkStatusBanner />
           <TopTelemetryBar />
-          <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8" tabIndex={-1}>
             <div className="mx-auto max-w-7xl space-y-6">
-              <Outlet />
+              <ErrorBoundary scope="route" resetKey={location.pathname}>
+                <Outlet />
+              </ErrorBoundary>
             </div>
           </main>
         </div>

@@ -997,13 +997,13 @@ async def test_phase10_alembic_upgrade_downgrade_upgrade_preserves_phase1_to_9_d
             assert hist_after_down["objective"] == "Pre-Phase-10 Historical Execution"
             assert hist_after_down["status"] == "completed"
 
-        # 4. Upgrade again 0011 -> head (0012) and verify head + historical preservation
+        # 4. Upgrade again 0011 -> head (0012 -> Phase 11 0013) and verify historical preservation
         await asyncio.to_thread(_run_alembic, "upgrade", "head")
         async with mig_engine.connect() as conn:
             rev_head = (
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar()
-            assert rev_head == "20261217_0012"
+            assert rev_head == "20261219_0013"
 
             tbl_rows_again = (
                 (

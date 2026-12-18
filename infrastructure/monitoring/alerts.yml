@@ -1,0 +1,97 @@
+groups:
+  - name: competex_production_alerts
+    rules:
+      - alert: CompeteXApiErrorSpike
+        expr: |
+          (
+            sum(rate(competex_http_errors_total{status_class="5xx"}[5m]))
+            /
+            clamp_min(sum(rate(competex_http_requests_total[5m])), 0.001)
+          ) > 0.02
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CompeteX AI API 5xx error rate exceeds 2%"
+          description: "Sustained 5xx rate above 2% for 3 minutes. Check /api/v1/health/details and structured logs."
+
+      - alert: CompeteXHighResponseLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(competex_http_request_duration_seconds_bucket[5m]))
+          ) > 1.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CompeteX AI API p95 latency exceeds 1.5s"
+          description: "Investigate slow DB queries, pool saturation, or external provider latency."
+
+      - alert: CompeteXDatabaseUnavailable
+        expr: competex_db_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL health probe failing"
+          description: "API cannot reach PostgreSQL. Check postgres container health and connection pool limits."
+
+      - alert: CompeteXRedisUnavailable
+        expr: competex_redis_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis health probe failing"
+          description: "Redis is unreachable. Rate limiting, revocation, and distributed queues are running degraded."
+
+      - alert: CompeteXMemoryExhaustionRisk
+        expr: competex_process_resident_memory_bytes > 1610612736
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CompeteX API worker RSS exceeds 1.5 GiB"
+          description: "Approaching 2 GiB container memory ceiling. Inspect memory growth and active agent tasks."
+
+      - alert: CompeteXCpuSaturation
+        expr: rate(process_cpu_seconds_total[5m]) > 1.7
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CompeteX API CPU usage near 2 vCPU limit"
+          description: "Scale API replicas or offload heavy tasks to dedicated worker processes."
+
+      - alert: CompeteXQueueBacklog
+        expr: (competex_collection_queue_depth + competex_research_queue_depth) > 50 or (competex_collection_dlq_depth + competex_research_dlq_depth) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Background job queue backlog or DLQ entries detected"
+          description: "Pending jobs exceed 50 or dead-letter queue is non-empty. Inspect worker logs and DLQ payloads."
+
+      - alert: CompeteXAiProviderFailures
+        expr: |
+          (
+            sum(rate(competex_ai_calls_total{status=~"error|timeout|rate_limited"}[5m]))
+            /
+            clamp_min(sum(rate(competex_ai_calls_total[5m])), 0.001)
+          ) > 0.10
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI provider failure rate exceeds 10%"
+          description: "Check Gemini/OpenAI quota, API key validity, and upstream latency."
+
+      - alert: CompeteXAuthAnomalySpike
+        expr: sum(rate(competex_security_events_total{kind=~"auth_failure|auth_lockout|rate_limit_exceeded"}[5m])) > 1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated authentication failures, lockouts, or rate-limit rejections"
+          description: "Possible brute-force or abusive client traffic detected. Review request IDs and source metrics."

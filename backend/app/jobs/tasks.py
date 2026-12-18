@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.collectors.http.client import CollectionCancelledError
 from app.collectors.manager import CollectionManager
+from app.jobs.reliability import DeadLetterQueue, DelayedRetryQueue, compute_backoff_seconds
 from app.models.collection_job import CollectionJobStatus
 from app.repositories.collection import CollectionJobRepository
 
@@ -46,13 +47,24 @@ async def execute_collection_job(
     collection_manager: CollectionManager,
     redis_client: Redis | None = None,
     cancel_event: asyncio.Event | None = None,
+    retry_queue: DelayedRetryQueue | None = None,
+    dlq: DeadLetterQueue | None = None,
+    retry_base_seconds: float = 2.0,
+    retry_max_seconds: float = 60.0,
 ) -> None:
-    """Execute a CollectionJob with durable PostgreSQL status tracking and bounded retries."""
+    """Execute a CollectionJob with durable PostgreSQL status tracking, backoff & DLQ."""
     async with session_factory() as session:
         repo = CollectionJobRepository(session)
         job = await repo.get_by_id(job_id)
         if job is None:
             logger.warning("Skipping missing collection job id=%s", job_id)
+            return
+
+        if job.status in (
+            CollectionJobStatus.COMPLETED.value,
+            CollectionJobStatus.CANCELLED.value,
+        ):
+            logger.info("Skipping terminal collection job id=%s status=%s", job_id, job.status)
             return
 
         if await is_job_cancelled(session, redis_client, job_id, cancel_event):
@@ -120,9 +132,23 @@ async def execute_collection_job(
                     retryable=refreshed.attempts < refreshed.max_attempts,
                 )
                 if refreshed.attempts < refreshed.max_attempts:
+                    backoff_s = compute_backoff_seconds(
+                        refreshed.attempts,
+                        base_seconds=retry_base_seconds,
+                        max_seconds=retry_max_seconds,
+                    )
                     refreshed.status = CollectionJobStatus.QUEUED.value
                     await session.commit()
-                    if redis_client is not None:
+                    if retry_queue is not None:
+                        await retry_queue.schedule(job_id, delay_seconds=backoff_s)
+                        logger.info(
+                            "Scheduled retryable collection job id=%s attempt=%s/%s in %.2fs",
+                            job_id,
+                            refreshed.attempts,
+                            refreshed.max_attempts,
+                            backoff_s,
+                        )
+                    elif redis_client is not None:
                         try:
                             await redis_client.rpush("competex:collection_jobs", str(job_id))
                         except (RedisError, OSError) as redis_exc:
@@ -135,3 +161,14 @@ async def execute_collection_job(
                 refreshed.status = CollectionJobStatus.FAILED.value
                 refreshed.completed_at = datetime.now(UTC)
                 await session.commit()
+                if dlq is not None:
+                    await dlq.push(
+                        item_id=refreshed.id,
+                        reason=refreshed.error_summary or "Max retry attempts exhausted",
+                        attempts=refreshed.attempts,
+                        error_code="WORKER_EXECUTION_ERROR",
+                        metadata={
+                            "organization_id": str(refreshed.organization_id),
+                            "source_id": str(refreshed.source_id),
+                        },
+                    )

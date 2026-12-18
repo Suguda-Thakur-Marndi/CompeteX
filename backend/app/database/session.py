@@ -1,6 +1,7 @@
 """Database engine, async session management, and Redis client lifecycle."""
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import (
@@ -27,9 +28,32 @@ def get_engine() -> AsyncEngine:
             echo=settings.db_echo,
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
+            pool_timeout=settings.db_pool_timeout,
+            pool_recycle=settings.db_pool_recycle,
             pool_pre_ping=True,
+            connect_args={"command_timeout": settings.db_command_timeout_seconds},
         )
     return _engine
+
+
+def get_db_pool_metrics() -> dict[str, Any]:
+    """Return real-time SQLAlchemy AsyncEngine connection pool utilization metrics."""
+    if _engine is None:
+        return {
+            "initialized": False,
+            "pool_size": 0,
+            "checked_in": 0,
+            "checked_out": 0,
+            "overflow": 0,
+        }
+    pool = _engine.pool
+    return {
+        "initialized": True,
+        "pool_size": int(pool.size()) if hasattr(pool, "size") else 0,
+        "checked_in": int(pool.checkedin()) if hasattr(pool, "checkedin") else 0,
+        "checked_out": int(pool.checkedout()) if hasattr(pool, "checkedout") else 0,
+        "overflow": max(0, int(pool.overflow())) if hasattr(pool, "overflow") else 0,
+    }
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
@@ -66,6 +90,7 @@ def get_redis_client() -> Redis:
             decode_responses=True,
             socket_connect_timeout=3,
             socket_timeout=3,
+            max_connections=settings.redis_max_connections,
         )
     return _redis_client
 

@@ -191,7 +191,7 @@ export function DashboardOverviewModule() {
       {dq && (
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
               <div>
                 <CardTitle>Intelligence Coverage & Trust Overview</CardTitle>
@@ -201,7 +201,7 @@ export function DashboardOverviewModule() {
                 </CardDescription>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant={
                   dq.trust_tier === 'high'

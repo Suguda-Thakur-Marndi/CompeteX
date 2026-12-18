@@ -16,6 +16,7 @@ from app.api.v1 import (
     markets,
     monitoring,
     notifications,
+    observability,
     organizations,
     products,
     projects,
@@ -27,6 +28,7 @@ from app.api.v1 import (
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(health.router)
+api_v1_router.include_router(observability.router)
 api_v1_router.include_router(auth.router)
 api_v1_router.include_router(organizations.router)
 api_v1_router.include_router(markets.router)

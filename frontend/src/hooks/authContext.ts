@@ -9,6 +9,8 @@ export interface AuthContextValue {
   activeOrganizationId: string | null
   isAuthenticated: boolean
   isLoading: boolean
+  sessionExpiredReason?: string | null
+  clearSessionExpiredReason?: () => void
   setActiveOrganizationId: (organizationId: string) => void
   login: (payload: LoginPayload) => Promise<void>
   register: (payload: RegisterPayload) => Promise<void>

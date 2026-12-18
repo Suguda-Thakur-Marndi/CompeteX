@@ -14,6 +14,17 @@ class RegisterRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     organization_name: str | None = Field(default=None, min_length=2, max_length=255)
 
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        if not value or not value.strip() or len(value) < 8:
+            raise ValueError("Password must be at least 8 characters long")
+        has_alpha = any(ch.isalpha() for ch in value)
+        has_digit_or_sym = any(not ch.isalpha() for ch in value)
+        if not (has_alpha and has_digit_or_sym):
+            raise ValueError("Password must combine letters with at least one digit or symbol")
+        return value
+
     @field_validator("full_name")
     @classmethod
     def clean_full_name(cls, value: str) -> str:

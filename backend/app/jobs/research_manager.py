@@ -47,6 +47,12 @@ from app.autonomous_research.service import AutonomousResearchService
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConflictError
 from app.jobs.manager import JobManager, get_job_manager
+from app.jobs.reliability import (
+    RESEARCH_DLQ_KEY,
+    RESEARCH_LEASE_PREFIX,
+    DeadLetterQueue,
+    DistributedLease,
+)
 from app.models.agent_research import (
     ResearchDepth,
     ResearchExecution,
@@ -94,6 +100,15 @@ class ResearchExecutionManager:
         self._active_tasks: set[asyncio.Task[None]] = set()
         self._checkpointer_lock = asyncio.Lock()
         self._scheduler_hooks: list[Callable[[], Awaitable[Any]]] = []
+        self._lease = DistributedLease(
+            key_prefix=RESEARCH_LEASE_PREFIX,
+            redis_client=redis_client,
+        )
+        self._dlq = DeadLetterQueue(
+            key=RESEARCH_DLQ_KEY,
+            redis_client=redis_client,
+            max_entries=settings.dlq_max_entries,
+        )
 
     def add_scheduler_hook(self, callback: Callable[[], Awaitable[Any]]) -> None:
         """Register an additional async tick task inside the single existing scheduler loop."""
@@ -379,7 +394,17 @@ class ResearchExecutionManager:
         return reloaded if reloaded is not None else execution
 
     async def run_execution_now(self, execution_id: UUID) -> None:
-        """Execute or resume a single research workflow inline with bounded concurrency."""
+        """Execute or resume a research workflow inline with distributed duplicate exclusion."""
+        lease_token = await self._lease.acquire(
+            execution_id,
+            ttl_seconds=self.settings.research_lease_ttl_seconds,
+        )
+        if lease_token is None:
+            logger.info(
+                "Skipping duplicate concurrent execution for execution_id=%s",
+                execution_id,
+            )
+            return
         cancel_event = self._cancel_events.setdefault(execution_id, asyncio.Event())
         pause_event = self._pause_events.setdefault(execution_id, asyncio.Event())
         try:
@@ -391,6 +416,15 @@ class ResearchExecutionManager:
             self._cancel_events.pop(execution_id, None)
             self._pause_events.pop(execution_id, None)
             self._runtimes.pop(str(execution_id), None)
+            await self._lease.release(execution_id, lease_token)
+
+    async def get_queue_stats(self) -> dict[str, int | bool]:
+        """Return live worker and DLQ telemetry for research executions."""
+        return {
+            "worker_running": bool(self._worker_task is not None and not self._worker_task.done()),
+            "active_tasks": len(self._active_tasks),
+            "dlq_depth": await self._dlq.length(),
+        }
 
     async def _execute_graph(
         self,
@@ -550,6 +584,15 @@ class ResearchExecutionManager:
                 else:
                     execution.completed_at = now
                 await session.commit()
+
+        if status == ResearchExecutionStatus.FAILED:
+            await self._dlq.push(
+                item_id=execution_id,
+                reason=message,
+                attempts=1,
+                error_code="RESEARCH_EXECUTION_FAILED",
+                metadata={"organization_id": str(runtime.tool_ctx.organization_id)},
+            )
 
         await emit_event(
             runtime,

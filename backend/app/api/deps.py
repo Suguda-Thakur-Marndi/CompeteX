@@ -9,7 +9,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AuthenticationError
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, is_token_revoked
 from app.database.session import get_db_session, get_redis_client
 from app.jobs.manager import JobManager, get_job_manager
 from app.jobs.research_manager import ResearchExecutionManager, get_research_manager
@@ -29,6 +29,8 @@ async def get_current_user(
         raise AuthenticationError("Missing bearer authorization token")
 
     payload = decode_access_token(credentials.credentials)
+    if await is_token_revoked(payload.get("jti"), get_redis_client()):
+        raise AuthenticationError("Session token has been revoked")
     try:
         user_id = UUID(str(payload["sub"]))
     except ValueError as exc:

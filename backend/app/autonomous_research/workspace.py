@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -433,23 +433,50 @@ class AutonomousWorkspaceService:
             ).scalar_one()
         )
 
-        conf_scores = list(
-            (
-                await session.execute(
-                    select(ResearchFinding.confidence_score).where(
-                        ResearchFinding.organization_id.in_(org_ids)
-                    )
-                )
+        conf_agg = (
+            await session.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (ResearchFinding.confidence_score >= Decimal("0.800"), 1),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (
+                                    (ResearchFinding.confidence_score >= Decimal("0.500"))
+                                    & (ResearchFinding.confidence_score < Decimal("0.800")),
+                                    1,
+                                ),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (ResearchFinding.confidence_score < Decimal("0.500"), 1),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ),
+                    func.avg(ResearchFinding.confidence_score),
+                ).where(ResearchFinding.organization_id.in_(org_ids))
             )
-            .scalars()
-            .all()
-        )
-        high_c = sum(1 for c in conf_scores if c >= Decimal("0.800"))
-        med_c = sum(1 for c in conf_scores if Decimal("0.500") <= c < Decimal("0.800"))
-        low_c = sum(1 for c in conf_scores if c < Decimal("0.500"))
+        ).one()
+        high_c = int(conf_agg[0] or 0)
+        med_c = int(conf_agg[1] or 0)
+        low_c = int(conf_agg[2] or 0)
         avg_c = (
-            (sum(conf_scores, Decimal("0")) / Decimal(len(conf_scores))).quantize(Decimal("0.001"))
-            if conf_scores
+            Decimal(str(conf_agg[3])).quantize(Decimal("0.001"))
+            if conf_agg[3] is not None
             else None
         )
 

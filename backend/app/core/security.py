@@ -1,16 +1,22 @@
 """Password hashing (Argon2id) and JWT token helpers."""
 
+import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from jwt.exceptions import InvalidTokenError
+from redis.exceptions import RedisError
 
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError
+
+logger = logging.getLogger(__name__)
+_REVOKED_JTIS: dict[str, float] = {}
 
 _password_hasher = PasswordHasher()
 
@@ -49,6 +55,7 @@ def create_access_token(
     )
     payload: dict[str, Any] = {
         "sub": str(subject),
+        "jti": uuid4().hex,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
         "type": "access",
@@ -75,3 +82,48 @@ def decode_access_token(token: str) -> dict[str, Any]:
         raise AuthenticationError("Invalid token payload")
 
     return payload
+
+
+async def revoke_access_token(
+    *,
+    jti: str | None,
+    exp_timestamp: int | None,
+    redis_client: Any = None,
+) -> None:
+    """Revoke a JWT ID cleanly in Redis and bounded local fallback cache."""
+    if not jti:
+        return
+    now_ts = time.time()
+    ttl = max(60, int((exp_timestamp or now_ts + 3600) - now_ts))
+    _prune_local_revocations(now_ts)
+    _REVOKED_JTIS[jti] = now_ts + ttl
+    if redis_client is not None:
+        try:
+            await redis_client.setex(f"competex:jwt_revoked:{jti}", ttl, "1")
+        except (RedisError, OSError) as exc:
+            logger.warning("Unable to persist token revocation in Redis cleanly: %s", exc)
+
+
+async def is_token_revoked(jti: str | None, redis_client: Any = None) -> bool:
+    """Return True if a token JTI was explicitly revoked before expiration."""
+    if not jti:
+        return False
+    now_ts = time.time()
+    _prune_local_revocations(now_ts)
+    local_exp = _REVOKED_JTIS.get(jti)
+    if local_exp is not None and local_exp > now_ts:
+        return True
+    if redis_client is not None:
+        try:
+            val = await redis_client.get(f"competex:jwt_revoked:{jti}")
+            return bool(val)
+        except (RedisError, OSError):
+            return False
+    return False
+
+
+def _prune_local_revocations(now_ts: float) -> None:
+    if len(_REVOKED_JTIS) > 4096:
+        expired = [k for k, exp in list(_REVOKED_JTIS.items()) if exp <= now_ts]
+        for k in expired:
+            _REVOKED_JTIS.pop(k, None)

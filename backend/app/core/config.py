@@ -31,10 +31,40 @@ class Settings(BaseSettings):
     database_url: str
     db_pool_size: int = 5
     db_max_overflow: int = 10
+    db_pool_timeout: float = 30.0
+    db_pool_recycle: int = 1800
+    db_command_timeout_seconds: float = 30.0
     db_echo: bool = False
 
     redis_url: str
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Phase 11 Production Security, Rate Limiting & Operational Controls
+    rate_limit_enabled: bool = True
+    rate_limit_auth_rpm: int = 20
+    rate_limit_api_rpm: int = 240
+    rate_limit_heavy_rpm: int = 30
+    auth_lockout_max_attempts: int = 8
+    auth_lockout_window_seconds: int = 900
+    max_request_body_bytes: int = 2_097_152
+    security_headers_enabled: bool = True
+    csp_policy: str = (
+        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+    )
+    metrics_enabled: bool = True
+    metrics_bearer_token: str | None = None
+    metrics_require_token_in_production: bool = True
+    trusted_proxy_hops: int = 0
+    redis_max_connections: int = 50
+    job_retry_base_seconds: float = 2.0
+    job_retry_max_seconds: float = 60.0
+    job_lease_ttl_seconds: int = 300
+    research_lease_ttl_seconds: int = 600
+    dlq_max_entries: int = 1000
+    backup_encryption_key: str | None = None
+    backup_retention_days: int = 14
+    web_concurrency: int = 2
 
     # DataImpulse proxy configuration (credentials loaded strictly from environment)
     dataimpulse_enabled: bool = False
@@ -205,6 +235,8 @@ class Settings(BaseSettings):
         "openfoodfacts_staging_username",
         "openfoodfacts_staging_password",
         "connector_secret_encryption_key",
+        "metrics_bearer_token",
+        "backup_encryption_key",
         "serpapi_api_key",
         "dataforseo_login",
         "dataforseo_password",
@@ -323,6 +355,74 @@ class Settings(BaseSettings):
             for item in self.dataimpulse_allowed_countries.split(",")
             if item.strip()
         ]
+
+
+_INSECURE_PLACEHOLDER_MARKERS = (
+    "replace-with",
+    "changeme",
+    "example-secret",
+    "test-jwt",
+    "dev-secret",
+)
+
+
+def validate_runtime_configuration(settings: Settings) -> list[str]:
+    """Validate production/staging configuration invariants and return non-fatal warnings."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    is_strict = settings.environment in ("staging", "production")
+
+    secret_lower = settings.jwt_secret_key.lower()
+    if is_strict:
+        if len(settings.jwt_secret_key.strip()) < 32:
+            errors.append("JWT_SECRET_KEY must be at least 32 characters in staging/production")
+        if any(marker in secret_lower for marker in _INSECURE_PLACEHOLDER_MARKERS):
+            errors.append("JWT_SECRET_KEY uses an insecure placeholder value")
+
+        origins = settings.cors_origins_list
+        if not origins:
+            errors.append("CORS_ORIGINS must define at least one explicit origin")
+        if any(origin == "*" for origin in origins):
+            errors.append("CORS_ORIGINS cannot contain wildcard '*' in staging/production")
+        if settings.environment == "production" and any(
+            "localhost" in origin.lower() or "127.0.0.1" in origin for origin in origins
+        ):
+            errors.append("CORS_ORIGINS cannot permit localhost/127.0.0.1 origins in production")
+
+        db_lower = settings.database_url.lower()
+        if db_lower.startswith("sqlite"):
+            errors.append(
+                "SQLite DATABASE_URL is unsupported in staging/production; use PostgreSQL"
+            )
+        if "replace-with" in db_lower:
+            errors.append("DATABASE_URL contains an unreplaced placeholder password")
+
+        if settings.environment == "production":
+            if settings.db_echo:
+                errors.append("DB_ECHO must be false in production")
+            if not settings.rate_limit_enabled:
+                errors.append("RATE_LIMIT_ENABLED must be true in production")
+            if not settings.security_headers_enabled:
+                errors.append("SECURITY_HEADERS_ENABLED must be true in production")
+            if not settings.connector_secret_encryption_key:
+                errors.append("CONNECTOR_SECRET_ENCRYPTION_KEY is required in production")
+            elif (
+                settings.connector_secret_encryption_key.strip() == settings.jwt_secret_key.strip()
+            ):
+                errors.append(
+                    "CONNECTOR_SECRET_ENCRYPTION_KEY must be distinct from JWT_SECRET_KEY"
+                )
+
+    if not settings.resolved_gemini_api_key and not settings.resolved_openai_api_key:
+        warnings.append("No live AI provider API key configured; agents will use safe fallback")
+    if settings.smtp_enabled and not settings.smtp_configured:
+        warnings.append("SMTP_ENABLED is true but SMTP host/from address are incomplete")
+    if is_strict and not settings.backup_encryption_key:
+        warnings.append("BACKUP_ENCRYPTION_KEY is unset; backups will rely on host disk security")
+
+    if errors:
+        raise ValueError("; ".join(errors))
+    return warnings
 
 
 @lru_cache(maxsize=1)

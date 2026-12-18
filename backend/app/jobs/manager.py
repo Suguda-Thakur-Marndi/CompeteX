@@ -18,6 +18,14 @@ from app.collectors.registry import SourceRegistry, build_default_registry
 from app.collectors.storage.evidence_storage import EvidenceStorage
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConflictError
+from app.jobs.reliability import (
+    COLLECTION_DLQ_KEY,
+    COLLECTION_LEASE_PREFIX,
+    COLLECTION_RETRY_ZSET_KEY,
+    DeadLetterQueue,
+    DelayedRetryQueue,
+    DistributedLease,
+)
 from app.jobs.status import can_cancel_job
 from app.jobs.tasks import CANCEL_KEY_PREFIX, execute_collection_job
 from app.models.collection_job import CollectionJob, CollectionJobStatus
@@ -79,6 +87,19 @@ class JobManager:
         self._worker_task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         self._active_tasks: set[asyncio.Task[None]] = set()
+        self._lease = DistributedLease(
+            key_prefix=COLLECTION_LEASE_PREFIX,
+            redis_client=redis_client,
+        )
+        self._retry_queue = DelayedRetryQueue(
+            key=COLLECTION_RETRY_ZSET_KEY,
+            redis_client=redis_client,
+        )
+        self._dlq = DeadLetterQueue(
+            key=COLLECTION_DLQ_KEY,
+            redis_client=redis_client,
+            max_entries=settings.dlq_max_entries,
+        )
 
     async def start_worker(self) -> None:
         """Recover unfinished jobs from PostgreSQL and start the async worker loop."""
@@ -170,7 +191,14 @@ class JobManager:
         return job
 
     async def run_job_now(self, job_id: UUID) -> None:
-        """Execute a single job inline (used by worker tasks or explicit test harnesses)."""
+        """Execute a single job inline with distributed lease preventing duplicate runs."""
+        lease_token = await self._lease.acquire(
+            job_id,
+            ttl_seconds=self.settings.job_lease_ttl_seconds,
+        )
+        if lease_token is None:
+            logger.info("Skipping duplicate concurrent execution for job_id=%s", job_id)
+            return
         cancel_event = self._cancel_events.setdefault(job_id, asyncio.Event())
         try:
             async with self._semaphore:
@@ -180,9 +208,23 @@ class JobManager:
                     collection_manager=self.collection_manager,
                     redis_client=self.redis_client,
                     cancel_event=cancel_event,
+                    retry_queue=self._retry_queue,
+                    dlq=self._dlq,
+                    retry_base_seconds=self.settings.job_retry_base_seconds,
+                    retry_max_seconds=self.settings.job_retry_max_seconds,
                 )
         finally:
             self._cancel_events.pop(job_id, None)
+            await self._lease.release(job_id, lease_token)
+
+    async def get_queue_stats(self) -> dict[str, int | bool]:
+        """Return live worker, delayed retry, and DLQ telemetry."""
+        return {
+            "worker_running": bool(self._worker_task is not None and not self._worker_task.done()),
+            "active_tasks": len(self._active_tasks),
+            "retry_queue_depth": await self._retry_queue.count(),
+            "dlq_depth": await self._dlq.length(),
+        }
 
     async def _push_to_queues(self, job_id: UUID) -> None:
         pushed_redis = False
@@ -203,6 +245,13 @@ class JobManager:
     async def _worker_loop(self) -> None:
         redis_retry_after = 0.0
         while not self._stop_event.is_set():
+            due_ids = await self._retry_queue.pop_due(limit=20)
+            for raw_due in due_ids:
+                try:
+                    await self._push_to_queues(UUID(raw_due))
+                except ValueError:
+                    logger.warning("Ignoring invalid delayed retry job_id=%s", raw_due)
+
             job_id: UUID | None = None
             now = time.monotonic()
             if self.redis_client is not None and now >= redis_retry_after:

@@ -21,6 +21,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import Settings
 from app.core.exceptions import AppError
+from app.core.observability import get_observability
 
 logger = logging.getLogger(__name__)
 
@@ -221,8 +222,22 @@ class LangChainModelProvider(BaseModelProvider):
                     else "n/a",
                     usage.latency_ms,
                 )
+                get_observability().record_ai_call(
+                    provider=provider,
+                    model=model_name,
+                    status="success",
+                    latency_ms=usage.latency_ms,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                )
                 return StructuredModelResponse(parsed=parsed, usage=usage)
             except TimeoutError as exc:
+                get_observability().record_ai_call(
+                    provider=provider,
+                    model=model_name,
+                    status="timeout",
+                    latency_ms=round((time.perf_counter() - started) * 1000),
+                )
                 last_error = ModelProviderError(
                     f"Model call timed out after {self.settings.llm_timeout_seconds:.1f}s "
                     f"(node={node_name}, attempt={attempt + 1}/{max_attempts})",
@@ -248,6 +263,14 @@ class LangChainModelProvider(BaseModelProvider):
                     raise
             except Exception as exc:
                 retryable = self._is_retryable_exception(exc)
+                get_observability().record_ai_call(
+                    provider=provider,
+                    model=model_name,
+                    status="rate_limited"
+                    if "429" in str(exc) or "rate" in str(exc).lower()
+                    else "error",
+                    latency_ms=round((time.perf_counter() - started) * 1000),
+                )
                 last_error = ModelProviderError(
                     f"Model call failed ({type(exc).__name__}): "
                     f"{_sanitize_error_message(str(exc))}",

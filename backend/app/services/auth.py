@@ -1,15 +1,23 @@
 """Authentication and user profile service."""
 
+import contextlib
+import logging
+import time
+from hashlib import sha256
+
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
-from app.core.exceptions import AuthenticationError, ConflictError
+from app.core.config import Settings, get_settings
+from app.core.exceptions import AppError, AuthenticationError, ConflictError
 from app.core.security import (
     create_access_token,
     hash_password,
     password_needs_rehash,
     verify_password,
 )
+from app.core.security_middleware import _emit_security_metric
+from app.database.session import get_redis_client
 from app.models.membership import OrganizationRole
 from app.models.user import User
 from app.repositories.membership import MembershipRepository
@@ -19,12 +27,16 @@ from app.schemas.auth import CurrentUserResponse, LoginRequest, RegisterRequest,
 from app.schemas.user import UserRead, UserUpdate
 from app.services.common import generate_unique_slug, get_user_organization_summaries
 
+logger = logging.getLogger(__name__)
+_LOCAL_LOGIN_FAILURES: dict[str, tuple[int, float]] = {}
+
 
 class AuthService:
     """Coordinates registration, login, and authenticated user profile actions."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, settings: Settings | None = None) -> None:
         self.session = session
+        self.settings = settings or get_settings()
         self.user_repo = UserRepository(session)
         self.org_repo = OrganizationRepository(session)
         self.membership_repo = MembershipRepository(session)
@@ -63,19 +75,82 @@ class AuthService:
         return await self._build_token_response(user)
 
     async def login(self, payload: LoginRequest) -> TokenResponse:
-        """Authenticate user credentials and issue a JWT access token."""
+        """Authenticate user credentials, enforce lockout threshold, and issue JWT token."""
+        settings = self.settings
+        ident_hash = sha256(payload.email.strip().lower().encode("utf-8")).hexdigest()[:24]
+        await self._assert_not_locked(
+            ident_hash=ident_hash,
+            max_attempts=settings.auth_lockout_max_attempts,
+            window_seconds=settings.auth_lockout_window_seconds,
+        )
+
         user = await self.user_repo.get_by_email(payload.email)
         if user is None or not verify_password(payload.password, user.password_hash):
+            await self._record_failed_login(
+                ident_hash=ident_hash,
+                window_seconds=settings.auth_lockout_window_seconds,
+            )
             raise AuthenticationError("Invalid email or password")
 
         if not user.is_active:
             raise AuthenticationError("User account is inactive")
 
+        await self._clear_failed_login(ident_hash=ident_hash)
         if password_needs_rehash(user.password_hash):
             user.password_hash = hash_password(payload.password)
             await self.session.commit()
 
         return await self._build_token_response(user)
+
+    @staticmethod
+    async def _assert_not_locked(
+        *, ident_hash: str, max_attempts: int, window_seconds: int
+    ) -> None:
+        r_key = f"competex:auth_fail:{ident_hash}"
+        attempts = 0
+        try:
+            raw = await get_redis_client().get(r_key)
+            if raw is not None:
+                attempts = int(raw)
+        except (RedisError, OSError, ValueError):
+            cnt, exp = _LOCAL_LOGIN_FAILURES.get(ident_hash, (0, 0.0))
+            if exp > time.monotonic():
+                attempts = cnt
+        if attempts >= max_attempts:
+            _emit_security_metric("auth_lockout", ident_hash)
+            logger.warning(
+                "Account login temporarily locked due to repeated failures ident=%s", ident_hash
+            )
+            raise AppError(
+                "Too many failed login attempts. Please retry later.",
+                code="AUTH_LOCKED",
+                status_code=429,
+                details={"retry_after_seconds": window_seconds},
+            )
+
+    @staticmethod
+    async def _record_failed_login(*, ident_hash: str, window_seconds: int) -> None:
+        _emit_security_metric("auth_failure", ident_hash)
+        r_key = f"competex:auth_fail:{ident_hash}"
+        try:
+            rc = get_redis_client()
+            cnt = await rc.incr(r_key)
+            if cnt == 1:
+                await rc.expire(r_key, window_seconds)
+            return
+        except (RedisError, OSError):
+            pass
+        now = time.monotonic()
+        cnt, exp = _LOCAL_LOGIN_FAILURES.get(ident_hash, (0, 0.0))
+        if exp <= now:
+            cnt = 0
+        _LOCAL_LOGIN_FAILURES[ident_hash] = (cnt + 1, now + window_seconds)
+
+    @staticmethod
+    async def _clear_failed_login(*, ident_hash: str) -> None:
+        _LOCAL_LOGIN_FAILURES.pop(ident_hash, None)
+        with contextlib.suppress(RedisError, OSError):
+            await get_redis_client().delete(f"competex:auth_fail:{ident_hash}")
 
     async def get_current_context(self, user: User) -> CurrentUserResponse:
         """Return the authenticated user and all organizations they belong to."""
