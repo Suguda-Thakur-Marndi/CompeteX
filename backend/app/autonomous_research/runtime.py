@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -41,14 +42,19 @@ logger = logging.getLogger(__name__)
 M = TypeVar("M", bound=BaseModel)
 
 
+_INJECTION_TAG_RE = re.compile(
+    r"(</?\s*untrusted_external_data[^>]*>|"
+    r"</?\s*system\s*>|</?\s*instruction\s*>|<\|im_(?:start|end)\|>|\[/?INST\])",
+    re.IGNORECASE,
+)
+
+
 def sanitize_untrusted_text(text: str | None, *, max_length: int = 800) -> str:
     """Strip control characters and prompt delimiter tags from untrusted external inputs."""
     if not text:
         return ""
     cleaned = "".join(ch if ch.isprintable() or ch in "\n\t " else " " for ch in str(text))
-    cleaned = cleaned.replace("<untrusted_external_data>", "").replace(
-        "</untrusted_external_data>", ""
-    )
+    cleaned = _INJECTION_TAG_RE.sub(" ", cleaned)
     return " ".join(cleaned.split())[:max_length]
 
 

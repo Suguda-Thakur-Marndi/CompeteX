@@ -40,6 +40,7 @@ from app.autonomous_research.runtime import AutonomousAgentRuntime
 from app.autonomous_research.service import AutonomousResearchService
 from app.autonomous_research.state import AutonomousResearchState
 from app.autonomous_research.tool_registry import AGENT_TOOL_ALLOWLIST, AgentToolRegistry
+from app.autonomous_research.workspace import AutonomousWorkspaceService
 
 __all__ = [
     "AGENT_REGISTRY",
@@ -59,6 +60,7 @@ __all__ = [
     "AutonomousResearchError",
     "AutonomousResearchService",
     "AutonomousResearchState",
+    "AutonomousWorkspaceService",
     "BudgetExceededError",
     "BudgetTracker",
     "EvidenceValidationError",

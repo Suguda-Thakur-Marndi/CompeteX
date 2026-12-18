@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any
 from urllib.parse import urlparse
@@ -15,6 +16,18 @@ from app.autonomous_research.runtime import (
 from app.models.agent_research import QAStatus
 from app.models.autonomous_research import EvidenceClassification
 from app.strategic_intelligence.interpreter import _UNSUPPORTED_CLAIM_RE
+
+PHASE10_UNSUPPORTED_CLAIM_RE = re.compile(
+    r"\b(conversion\s+rate|projected\s+demand|demand\s+forecast|forecasted\s+demand|"
+    r"estimated\s+demand|predicted\s+revenue|total\s+revenue|guaranteed\s+return|"
+    r"expected\s+roi)\b",
+    re.IGNORECASE,
+)
+
+
+def has_unsupported_business_claim(text: str) -> bool:
+    """Detect hallucinated market-share, revenue, demand, conversion, sales, or ROI claims."""
+    return bool(_UNSUPPORTED_CLAIM_RE.search(text) or PHASE10_UNSUPPORTED_CLAIM_RE.search(text))
 
 
 def _has_real_provenance_anchor(link: dict[str, Any]) -> bool:
@@ -132,8 +145,8 @@ async def run_evidence_qa_agent(
                 audited_findings.append(f)
                 continue
 
-            # Reject fabricated market-share / revenue / guaranteed ROI hallucinations
-            if _UNSUPPORTED_CLAIM_RE.search(claim_text):
+            # Reject fabricated market-share / revenue / conversion / demand / ROI hallucinations
+            if has_unsupported_business_claim(claim_text):
                 f["qa_status"] = QAStatus.REJECTED.value
                 f["qa_notes"] = "Rejected unsupported demand/revenue/market-share claim."
                 rejected_refs.append(fref)
@@ -205,7 +218,7 @@ async def run_evidence_qa_agent(
             sim_id = rec.get("simulation_run_id")
             sim_ok = sim_id is None or str(sim_id) in sim_map
             text_blob = f"{rec.get('action_summary', '')} {rec.get('rationale', '')}"
-            unsupported = bool(_UNSUPPORTED_CLAIM_RE.search(text_blob))
+            unsupported = has_unsupported_business_claim(text_blob)
             has_supporting = any(
                 str(ref) in valid_finding_refs for ref in (rec.get("supporting_finding_refs") or [])
             )

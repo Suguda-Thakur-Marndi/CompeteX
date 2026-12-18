@@ -38,7 +38,14 @@ from app.models.collection_job import CollectionJob
 from app.models.competitor import Competitor
 from app.models.connector import ReviewObservation
 from app.models.forecasting import ForecastRun
-from app.models.membership import OrganizationRole
+from app.models.membership import OrganizationMembership, OrganizationRole
+from app.models.monitoring import (
+    AlertSeverity,
+    NotificationChannel,
+    NotificationDelivery,
+    NotificationDeliveryStatus,
+    NotificationPreference,
+)
 from app.models.price_observation import PriceObservation
 from app.models.product import Product
 from app.models.simulation import SimulationRun
@@ -86,6 +93,10 @@ SAFE_REDIRECT_REJECT_TYPES: frozenset[str] = frozenset(
     }
 )
 
+_NON_SECRET_TOKEN_COUNTER_KEYS: frozenset[str] = frozenset(
+    {"max_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "tokens_used"}
+)
+
 _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
     "password",
     "passwd",
@@ -120,7 +131,9 @@ def sanitize_approval_payload(value: Any, *, depth: int = 0) -> Any:
         for k, v in value.items():
             key_str = str(k)
             lower_key = key_str.lower()
-            if any(tok in lower_key for tok in _SENSITIVE_KEY_TOKENS):
+            if (lower_key not in _NON_SECRET_TOKEN_COUNTER_KEYS or isinstance(v, str)) and any(
+                tok in lower_key for tok in _SENSITIVE_KEY_TOKENS
+            ):
                 cleaned[key_str] = "[REDACTED]"
             else:
                 cleaned[key_str] = sanitize_approval_payload(v, depth=depth + 1)
@@ -609,6 +622,68 @@ class ApprovalGovernanceService:
                     "approval_id": str(approval.id),
                 },
             )
+            await self._dispatch_approval_inapp_notifications(
+                session, execution=execution, approval=approval, now=now
+            )
+
+    async def _dispatch_approval_inapp_notifications(
+        self,
+        session: AsyncSession,
+        *,
+        execution: ResearchExecution,
+        approval: ResearchApproval,
+        now: datetime,
+    ) -> None:
+        """Reuse Phase 5 NotificationDelivery ledger to notify authorized reviewers in-app."""
+        member_rows = (
+            await session.execute(
+                select(OrganizationMembership, User)
+                .join(User, User.id == OrganizationMembership.user_id)
+                .where(
+                    OrganizationMembership.organization_id == execution.organization_id,
+                    OrganizationMembership.role.in_(
+                        [OrganizationRole.OWNER.value, OrganizationRole.ADMIN.value]
+                    ),
+                    User.is_active.is_(True),
+                )
+            )
+        ).all()
+        if not member_rows:
+            return
+        prefs_by_user = {
+            row.user_id: row
+            for row in (
+                await session.execute(
+                    select(NotificationPreference).where(
+                        NotificationPreference.organization_id == execution.organization_id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        }
+        for _, reviewer in member_rows:
+            pref = prefs_by_user.get(reviewer.id)
+            if pref is not None and not pref.in_app_enabled:
+                continue
+            session.add(
+                NotificationDelivery(
+                    organization_id=execution.organization_id,
+                    user_id=reviewer.id,
+                    alert_event_id=None,
+                    channel=NotificationChannel.IN_APP.value,
+                    recipient=reviewer.email,
+                    title=f"Approval Required: {approval.approval_type}",
+                    message=approval.summary[:500],
+                    severity=AlertSeverity.HIGH.value,
+                    is_read=False,
+                    delivery_status=NotificationDeliveryStatus.DELIVERED.value,
+                    attempt_count=1,
+                    max_attempts=1,
+                    delivered_at=now,
+                )
+            )
+        await session.flush()
 
     async def request_approval_api(
         self,

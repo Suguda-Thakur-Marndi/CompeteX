@@ -10,7 +10,9 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
+from app.autonomous_research.evidence_qa import has_unsupported_business_claim
 from app.autonomous_research.runtime import (
     AutonomousAgentRuntime,
     build_evidence_link_dict,
@@ -28,7 +30,6 @@ from app.models.autonomous_research import (
     ResearchRecommendation,
 )
 from app.repositories.agent_research import ResearchExecutionRepository
-from app.strategic_intelligence.interpreter import _UNSUPPORTED_CLAIM_RE
 
 
 class SynthesisSummaryLLMOutput(BaseModel):
@@ -41,6 +42,57 @@ class SynthesisSummaryLLMOutput(BaseModel):
 _SYNTHESIS_PROMPT = """You are the CompeteX Research Synthesis Agent.
 Synthesize ONLY verified findings and recommendations supplied in the JSON payload.
 Never invent numbers, URLs, market share, revenue, or unit sales. State limitations honestly."""
+
+
+_TENANT_SCOPED_LINK_TABLES: tuple[tuple[str, str], ...] = (
+    ("product_id", "products"),
+    ("competitor_id", "competitors"),
+    ("price_observation_id", "price_observations"),
+    ("review_observation_id", "review_observations"),
+    ("collection_job_id", "collection_jobs"),
+    ("raw_evidence_id", "raw_evidence_metadata"),
+    ("forecast_run_id", "forecast_runs"),
+    ("simulation_run_id", "simulation_runs"),
+)
+
+
+async def _collect_owned_entity_ids(
+    session: Any,
+    *,
+    organization_id: UUID,
+    links: list[dict[str, Any]],
+    recommendations: list[dict[str, Any]],
+) -> dict[str, set[str]]:
+    """Verify referenced FK IDs actually belong to the target organization cleanly."""
+    metadata = ResearchEvidenceLink.metadata
+    owned: dict[str, set[str]] = {}
+    for field_name, table_name in _TENANT_SCOPED_LINK_TABLES:
+        raw_vals: set[UUID] = set()
+        for row in [*links, *recommendations]:
+            val = row.get(field_name)
+            if val:
+                try:
+                    raw_vals.add(UUID(str(val)))
+                except ValueError:
+                    continue
+        if not raw_vals:
+            owned[field_name] = set()
+            continue
+        tbl = metadata.tables[table_name]
+        rows = (
+            (
+                await session.execute(
+                    select(tbl.c.id).where(
+                        tbl.c.organization_id == organization_id,
+                        tbl.c.id.in_(list(raw_vals)),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        owned[field_name] = {str(r) for r in rows}
+    return owned
 
 
 async def run_synthesis_agent(
@@ -114,11 +166,16 @@ async def run_synthesis_agent(
             limitations.append(f"AI narrative fallback applied cleanly: {fallback_note}")
 
         exec_summary = det_summary
-        if llm_out is not None and not _UNSUPPORTED_CLAIM_RE.search(llm_out.executive_summary):
+        if llm_out is not None and not has_unsupported_business_claim(llm_out.executive_summary):
             exec_summary = llm_out.executive_summary
             for item in llm_out.key_limitations:
                 if item and item not in limitations:
                     limitations.append(item)
+        elif llm_out is not None:
+            limitations.append(
+                "AI synthesis executive narrative rejected by claim guard; "
+                "deterministic verified summary preserved."
+            )
 
         # Add explicit AI_INTERPRETATION finding preserving strict taxonomy boundary
         interp_ref = "synth-ai-summary"
@@ -210,6 +267,12 @@ async def run_synthesis_agent(
             finding_id_by_ref: dict[str, UUID] = {}
             rec_id_by_ref: dict[str, UUID] = {}
             seen_fps: set[str] = set()
+            owned_ids = await _collect_owned_entity_ids(
+                session,
+                organization_id=ctx.organization_id,
+                links=all_links,
+                recommendations=all_recs,
+            )
 
             # First pass inserts ResearchFinding rows cleanly
             for f in all_findings:
@@ -260,10 +323,14 @@ async def run_synthesis_agent(
                     simulation_run_id=(
                         UUID(str(rec["simulation_run_id"]))
                         if rec.get("simulation_run_id")
+                        and str(rec["simulation_run_id"]) in owned_ids["simulation_run_id"]
                         else None
                     ),
                     forecast_run_id=(
-                        UUID(str(rec["forecast_run_id"])) if rec.get("forecast_run_id") else None
+                        UUID(str(rec["forecast_run_id"]))
+                        if rec.get("forecast_run_id")
+                        and str(rec["forecast_run_id"]) in owned_ids["forecast_run_id"]
+                        else None
                     ),
                     title=str(rec["title"])[:300],
                     action_summary=str(rec["action_summary"]),
@@ -294,8 +361,14 @@ async def run_synthesis_agent(
                 await session.flush()
                 rec_id_by_ref[str(rec["recommendation_ref"])] = r_row.id
 
-            # Persist normalized ResearchEvidenceLink records
+            # Persist normalized ResearchEvidenceLink records (skipping cross-tenant FK links)
             for lk in all_links:
+                cross_tenant_ref = any(
+                    lk.get(field_name) and str(lk[field_name]) not in owned_ids[field_name]
+                    for field_name, _ in _TENANT_SCOPED_LINK_TABLES
+                )
+                if cross_tenant_ref:
+                    continue
                 fid = (
                     finding_id_by_ref.get(str(lk["finding_ref"])) if lk.get("finding_ref") else None
                 )

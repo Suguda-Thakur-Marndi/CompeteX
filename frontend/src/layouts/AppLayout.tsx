@@ -4,12 +4,15 @@ import {
   BarChart3,
   Bell,
   BellRing,
+  Bot,
   Building2,
+  ClipboardCheck,
   Compass,
   Database,
   DollarSign,
   FileText,
   FlaskConical,
+  FolderKanban,
   GitCommitHorizontal,
   GitMerge,
   Globe,
@@ -76,6 +79,15 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: 'Autonomous Agents',
+    items: [
+      { label: 'Autonomous Research', to: '/autonomous-research', icon: Bot },
+      { label: 'Research Projects', to: '/autonomous-research/projects', icon: FolderKanban },
+      { label: 'Objective Builder', to: '/autonomous-research/new', icon: Sparkles },
+      { label: 'Approval Inbox', to: '/autonomous-research/approvals', icon: ClipboardCheck },
+    ],
+  },
+  {
     title: 'Intelligence Modules',
     items: [
       { label: 'Competitors', to: '/competitors', icon: Compass },
@@ -125,6 +137,15 @@ const NAV_GROUPS: NavGroup[] = [
 ]
 
 function getRouteLabel(pathname: string): string {
+  if (pathname.startsWith('/autonomous-research/approvals/')) {
+    return 'Approval Details'
+  }
+  if (pathname.startsWith('/autonomous-research/projects/')) {
+    return 'Project Details'
+  }
+  if (pathname.startsWith('/autonomous-research/') && pathname !== '/autonomous-research/new' && pathname !== '/autonomous-research/projects' && pathname !== '/autonomous-research/approvals') {
+    return 'Autonomous Execution Workspace'
+  }
   if (pathname.startsWith('/monitoring/')) {
     return 'Monitoring Details'
   }

@@ -64,7 +64,7 @@ def build_deterministic_plan_blueprint(
     permitted: list[dict[str, Any]],
     sources: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Build deterministic plan questions, required evidence, tasks, and missing-input disclosures."""
+    """Build deterministic plan questions, required evidence, tasks, & missing inputs."""
     required_evidence = [
         _EVIDENCE_REQUIREMENTS_BY_AGENT[ag]
         for ag in selected_agents

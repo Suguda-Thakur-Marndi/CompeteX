@@ -263,6 +263,11 @@ class AutonomousResearchService:
                 obj_row = await session.get(ResearchObjective, execution.objective_id)
                 if obj_row is not None and isinstance(obj_row.budget_limits_json, dict):
                     obj_budget_limits = dict(obj_row.budget_limits_json)
+            exec_flags = (
+                dict(execution.qa_summary_payload)
+                if isinstance(execution.qa_summary_payload, dict)
+                else {}
+            )
             merged_overrides = {
                 "max_duration_seconds": execution.max_duration_seconds,
                 "max_agent_executions": execution.max_iterations,
@@ -272,6 +277,7 @@ class AutonomousResearchService:
                 "max_cost_usd": execution.max_cost_usd,
                 **proj_defaults,
                 **obj_budget_limits,
+                **exec_flags,
                 **(budget_overrides or {}),
             }
             budget = resolve_autonomous_budget(
@@ -335,7 +341,9 @@ class AutonomousResearchService:
                 budget=budget,
                 requested_agents=requested_agents or list(execution.selected_agents or []),
                 fallback_on_llm_error=fallback_on_llm_error,
-                allow_live_collection=allow_live_collection,
+                allow_live_collection=bool(
+                    merged_overrides.get("allow_live_collection", allow_live_collection)
+                ),
                 extra_state=gov_flags,
             )
             thread_id = execution.langgraph_thread_id

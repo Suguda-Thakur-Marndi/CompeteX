@@ -1,14 +1,15 @@
-"""Versioned Phase 10 Stage 5 HITL approval governance and execution control endpoints."""
+"""Versioned Phase 10 HITL approval governance and full research workspace endpoints."""
 
 from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CurrentUser, DbSession, ResearchManagerDep
 from app.autonomous_research.approvals import ApprovalGovernanceService, sanitize_approval_payload
 from app.autonomous_research.schemas import (
+    AgentRunRead,
     ApprovalActionRequest,
     ApprovalCancelRequest,
     ApprovalCreateRequest,
@@ -17,23 +18,65 @@ from app.autonomous_research.schemas import (
     ApprovalListResponse,
     ApprovalRead,
     AuditEventRead,
+    AutonomousDashboardSummaryRead,
+    AutonomousExecutionDetailRead,
+    AutonomousExecutionListResponse,
+    AutonomousExecutionStartRequest,
+    AutonomousExecutionSummaryRead,
+    AutonomousProjectCreateRequest,
+    AutonomousProjectDetailRead,
+    AutonomousProjectListResponse,
+    AutonomousProjectRead,
+    AutonomousProjectUpdateRequest,
+    AutonomousReportListResponse,
+    AutonomousReportRead,
+    EvidenceLinkListResponse,
+    EvidenceLinkRead,
     ExecutionCancelRequest,
     ExecutionGovernanceStatusRead,
     ExecutionPauseRequest,
+    ExecutionPlanGenerateRequest,
     ExecutionResumeRequest,
+    ExecutionTraceResponse,
+    PlanApproveRequest,
+    RecommendationDecisionRequest,
+    ResearchExecutionPlanRead,
+    ResearchFindingListResponse,
+    ResearchFindingRead,
+    ResearchObjectiveRead,
+    ResearchObjectiveUpsertRequest,
+    ResearchRecommendationListResponse,
+    ResearchRecommendationRead,
 )
+from app.autonomous_research.workspace import AutonomousWorkspaceService
 from app.core.config import get_settings
-from app.models.agent_research import ResearchExecutionStatus
-from app.models.autonomous_research import ApprovalStatus, ApprovalType
+from app.models.agent_research import ResearchDepth, ResearchExecutionStatus
+from app.models.autonomous_research import (
+    ApprovalStatus,
+    ApprovalType,
+    AutonomousProjectStatus,
+    AutonomousRecommendationPriority,
+    EvidenceClassification,
+    FindingCategory,
+    RecommendationApprovalStatus,
+)
 
 router = APIRouter(
     prefix="/autonomous-research",
-    tags=["Autonomous Research Governance"],
+    tags=["Autonomous Research Governance & Workspace"],
 )
 
 
 def _gov(research_manager: ResearchManagerDep) -> ApprovalGovernanceService:
     return ApprovalGovernanceService(
+        settings=get_settings(),
+        session_factory=research_manager.session_factory,
+        research_manager=research_manager,
+    )
+
+
+def _ws(research_manager: ResearchManagerDep) -> AutonomousWorkspaceService:
+    return AutonomousWorkspaceService(
         settings=get_settings(),
         session_factory=research_manager.session_factory,
         research_manager=research_manager,
@@ -62,6 +105,624 @@ def _to_approval_read(row) -> ApprovalRead:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _to_exec_summary(ex) -> AutonomousExecutionSummaryRead:
+    return AutonomousExecutionSummaryRead(
+        id=ex.id,
+        organization_id=ex.organization_id,
+        autonomous_project_id=ex.autonomous_project_id,
+        objective_id=ex.objective_id,
+        execution_plan_id=ex.execution_plan_id,
+        objective=ex.objective,
+        research_depth=ResearchDepth(ex.research_depth),
+        target_countries=list(ex.target_countries or []),
+        status=ResearchExecutionStatus(ex.status),
+        current_node=ex.current_node,
+        progress_percent=ex.progress_percent,
+        workflow_version=ex.workflow_version,
+        selected_agents=list(ex.selected_agents or []),
+        iterations_used=ex.iterations_used,
+        collection_tasks_used=ex.collection_tasks_used,
+        retries_used=ex.retries_used,
+        total_tokens=ex.total_tokens,
+        estimated_cost_usd=ex.estimated_cost_usd,
+        max_duration_seconds=ex.max_duration_seconds,
+        max_iterations=ex.max_iterations,
+        max_collection_tasks=ex.max_collection_tasks,
+        max_retries=ex.max_retries,
+        max_tokens=ex.max_tokens,
+        max_cost_usd=ex.max_cost_usd,
+        verified_observations_count=ex.verified_observations_count,
+        paused_at=ex.paused_at,
+        pause_reason=ex.pause_reason,
+        error_summary=ex.error_summary,
+        started_at=ex.started_at,
+        completed_at=ex.completed_at,
+        cancelled_at=ex.cancelled_at,
+        created_at=ex.created_at,
+        updated_at=ex.updated_at,
+    )
+
+
+def _to_project_detail(bundle: dict) -> AutonomousProjectDetailRead:
+    p = bundle["project"]
+    return AutonomousProjectDetailRead(
+        id=p.id,
+        organization_id=p.organization_id,
+        legacy_project_id=p.legacy_project_id,
+        created_by_id=p.created_by_id,
+        name=p.name,
+        slug=p.slug,
+        description=p.description,
+        status=AutonomousProjectStatus(p.status),
+        target_markets=list(p.target_markets or []),
+        competitor_scope=list(p.competitor_scope or []),
+        product_categories=list(p.product_categories or []),
+        require_plan_approval=p.require_plan_approval,
+        require_action_approval=p.require_action_approval,
+        default_budget_json=dict(p.default_budget_json or {}),
+        archived_at=p.archived_at,
+        created_at=p.created_at,
+        updated_at=p.updated_at,
+        active_objective=(
+            ResearchObjectiveRead.model_validate(bundle["active_objective"])
+            if bundle.get("active_objective") is not None
+            else None
+        ),
+        objectives=[
+            ResearchObjectiveRead.model_validate(o) for o in bundle.get("objectives") or []
+        ],
+        plans=[ResearchExecutionPlanRead.model_validate(pl) for pl in bundle.get("plans") or []],
+        executions=[_to_exec_summary(ex) for ex in bundle.get("executions") or []],
+        pending_approvals_count=int(bundle.get("pending_approvals_count") or 0),
+    )
+
+
+def _to_finding_read(row) -> ResearchFindingRead:
+    return ResearchFindingRead(
+        id=row.id,
+        organization_id=row.organization_id,
+        execution_id=row.execution_id,
+        agent_name=row.agent_name,
+        finding_category=FindingCategory(row.finding_category),
+        classification=EvidenceClassification(row.classification),
+        title=row.title,
+        claim_text=row.claim_text,
+        structured_payload=dict(row.structured_payload or {}),
+        market_code=row.market_code,
+        currency_code=row.currency_code,
+        confidence_score=row.confidence_score,
+        confidence_breakdown=dict(row.confidence_breakdown or {}),
+        freshness_status=row.freshness_status,
+        qa_status=row.qa_status,
+        qa_notes=row.qa_notes,
+        contradicts_finding_id=row.contradicts_finding_id,
+        dedup_fingerprint=row.dedup_fingerprint,
+        evidence_links=[EvidenceLinkRead.model_validate(e) for e in row.evidence_links or []],
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _to_rec_read(row) -> ResearchRecommendationRead:
+    return ResearchRecommendationRead(
+        id=row.id,
+        organization_id=row.organization_id,
+        execution_id=row.execution_id,
+        simulation_run_id=row.simulation_run_id,
+        forecast_run_id=row.forecast_run_id,
+        title=row.title,
+        action_summary=row.action_summary,
+        rationale=row.rationale,
+        priority=AutonomousRecommendationPriority(row.priority),
+        expected_tradeoffs=list(row.expected_tradeoffs or []),
+        risks=list(row.risks or []),
+        assumptions_json=dict(row.assumptions_json or {}),
+        supporting_finding_ids=list(row.supporting_finding_ids or []),
+        confidence_score=row.confidence_score,
+        qa_status=row.qa_status,
+        approval_status=RecommendationApprovalStatus(row.approval_status),
+        applied_at=row.applied_at,
+        applied_result_json=row.applied_result_json,
+        evidence_links=[EvidenceLinkRead.model_validate(e) for e in row.evidence_links or []],
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+# ----------------------------------------------------------------------
+# Dashboard & Projects / Objectives / Plans / Executions
+# ----------------------------------------------------------------------
+
+
+@router.get(
+    "/dashboard",
+    response_model=AutonomousDashboardSummaryRead,
+    summary="Retrieve autonomous research dashboard telemetry, bounds, & evidence stats",
+)
+async def get_dashboard_summary(
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    organization_id: UUID | None = Query(default=None),
+) -> AutonomousDashboardSummaryRead:
+    """Return real persisted metrics, server budget bounds, and agent registry metadata."""
+    return await _ws(research_manager).get_dashboard_summary(
+        session, current_user, organization_id=organization_id
+    )
+
+
+@router.post(
+    "/projects",
+    response_model=AutonomousProjectDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an autonomous research project and initial objective",
+)
+async def create_autonomous_project(
+    payload: AutonomousProjectCreateRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousProjectDetailRead:
+    proj, _ = await _ws(research_manager).create_project(session, current_user, payload)
+    bundle = await _ws(research_manager).get_project_detail(session, current_user, proj.id)
+    return _to_project_detail(bundle)
+
+
+@router.get(
+    "/projects",
+    response_model=AutonomousProjectListResponse,
+    summary="List organization autonomous research projects",
+)
+async def list_autonomous_projects(
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    organization_id: UUID | None = Query(default=None),
+    project_status: AutonomousProjectStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> AutonomousProjectListResponse:
+    rows, total = await _ws(research_manager).list_projects(
+        session,
+        current_user,
+        organization_id=organization_id,
+        status=project_status,
+        limit=limit,
+        offset=offset,
+    )
+    return AutonomousProjectListResponse(
+        items=[AutonomousProjectRead.model_validate(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/projects/{project_id}",
+    response_model=AutonomousProjectDetailRead,
+    summary="Retrieve autonomous project details, objectives, plans, & executions",
+)
+async def get_autonomous_project(
+    project_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousProjectDetailRead:
+    bundle = await _ws(research_manager).get_project_detail(session, current_user, project_id)
+    return _to_project_detail(bundle)
+
+
+@router.patch(
+    "/projects/{project_id}",
+    response_model=AutonomousProjectRead,
+    summary="Update autonomous project settings, scope, or default budgets",
+)
+async def update_autonomous_project(
+    project_id: UUID,
+    payload: AutonomousProjectUpdateRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousProjectRead:
+    row = await _ws(research_manager).update_project(session, current_user, project_id, payload)
+    return AutonomousProjectRead.model_validate(row)
+
+
+@router.post(
+    "/projects/{project_id}/archive",
+    response_model=AutonomousProjectRead,
+    summary="Archive an autonomous research project",
+)
+async def archive_autonomous_project(
+    project_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousProjectRead:
+    row = await _ws(research_manager).archive_project(session, current_user, project_id)
+    return AutonomousProjectRead.model_validate(row)
+
+
+@router.patch(
+    "/projects/{project_id}/objective",
+    response_model=ResearchObjectiveRead,
+    summary="Create a new versioned research objective on a project",
+)
+async def upsert_project_objective(
+    project_id: UUID,
+    payload: ResearchObjectiveUpsertRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> ResearchObjectiveRead:
+    row = await _ws(research_manager).upsert_objective(session, current_user, project_id, payload)
+    return ResearchObjectiveRead.model_validate(row)
+
+
+@router.post(
+    "/projects/{project_id}/plans",
+    response_model=ResearchExecutionPlanRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Preview & persist a structured Agent-1 execution plan",
+)
+async def generate_execution_plan(
+    project_id: UUID,
+    payload: ExecutionPlanGenerateRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> ResearchExecutionPlanRead:
+    row = await _ws(research_manager).generate_execution_plan(
+        session, current_user, project_id, payload
+    )
+    return ResearchExecutionPlanRead.model_validate(row)
+
+
+@router.post(
+    "/plans/{plan_id}/approve",
+    response_model=ResearchExecutionPlanRead,
+    summary="Approve a draft execution plan and resolve linked pending approval gates",
+)
+async def approve_execution_plan(
+    plan_id: UUID,
+    payload: PlanApproveRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> ResearchExecutionPlanRead:
+    row = await _ws(research_manager).approve_plan(
+        session, current_user, plan_id, reason=payload.reason
+    )
+    return ResearchExecutionPlanRead.model_validate(row)
+
+
+@router.post(
+    "/projects/{project_id}/executions",
+    response_model=AutonomousExecutionSummaryRead,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Launch an autonomous research execution within server budget limits",
+)
+async def start_autonomous_execution(
+    project_id: UUID,
+    payload: AutonomousExecutionStartRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousExecutionSummaryRead:
+    row = await _ws(research_manager).start_execution(session, current_user, project_id, payload)
+    return _to_exec_summary(row)
+
+
+@router.get(
+    "/executions",
+    response_model=AutonomousExecutionListResponse,
+    summary="List organization autonomous research executions",
+)
+async def list_autonomous_executions(
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    organization_id: UUID | None = Query(default=None),
+    project_id: UUID | None = Query(default=None),
+    exec_status: ResearchExecutionStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> AutonomousExecutionListResponse:
+    rows, total = await _ws(research_manager).list_executions(
+        session,
+        current_user,
+        organization_id=organization_id,
+        project_id=project_id,
+        status=exec_status,
+        limit=limit,
+        offset=offset,
+    )
+    return AutonomousExecutionListResponse(
+        items=[_to_exec_summary(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/executions/{execution_id}",
+    response_model=AutonomousExecutionDetailRead,
+    summary="Retrieve autonomous execution detail, plan, budget usage, & artifact counts",
+)
+async def get_autonomous_execution_detail(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousExecutionDetailRead:
+    bundle = await _ws(research_manager).get_execution_detail(session, current_user, execution_id)
+    summary = _to_exec_summary(bundle["execution"])
+    return AutonomousExecutionDetailRead(
+        **summary.model_dump(),
+        plan=(
+            ResearchExecutionPlanRead.model_validate(bundle["plan"])
+            if bundle.get("plan") is not None
+            else None
+        ),
+        findings_count=int(bundle["findings_count"]),
+        evidence_links_count=int(bundle["evidence_links_count"]),
+        recommendations_count=int(bundle["recommendations_count"]),
+        pending_approvals_count=int(bundle["pending_approvals_count"]),
+        report_id=bundle.get("report_id"),
+    )
+
+
+@router.get(
+    "/executions/{execution_id}/trace",
+    response_model=ExecutionTraceResponse,
+    summary="Retrieve per-agent run telemetry & sanitized execution audit event log",
+)
+async def get_execution_trace(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> ExecutionTraceResponse:
+    ex, runs, events = await _ws(research_manager).get_execution_trace(
+        session, current_user, execution_id
+    )
+    return ExecutionTraceResponse(
+        execution_id=ex.id,
+        organization_id=ex.organization_id,
+        status=ResearchExecutionStatus(ex.status),
+        current_node=ex.current_node,
+        progress_percent=ex.progress_percent,
+        selected_agents=list(ex.selected_agents or []),
+        agent_runs=[AgentRunRead.model_validate(r) for r in runs],
+        audit_events=[AuditEventRead.model_validate(ev) for ev in events],
+    )
+
+
+@router.get(
+    "/executions/{execution_id}/findings",
+    response_model=ResearchFindingListResponse,
+    summary="List filterable 4-class findings with linked evidence provenance",
+)
+async def list_execution_findings(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    classification: EvidenceClassification | None = Query(default=None),
+    category: FindingCategory | None = Query(default=None),
+    qa_status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ResearchFindingListResponse:
+    rows, total = await _ws(research_manager).list_execution_findings(
+        session,
+        current_user,
+        execution_id,
+        classification=classification,
+        category=category.value if category else None,
+        qa_status=qa_status,
+        limit=limit,
+        offset=offset,
+    )
+    return ResearchFindingListResponse(
+        items=[_to_finding_read(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/executions/{execution_id}/evidence",
+    response_model=EvidenceLinkListResponse,
+    summary="List source provenance links attached to an execution",
+)
+async def list_execution_evidence(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    source_type: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> EvidenceLinkListResponse:
+    rows, total = await _ws(research_manager).list_execution_evidence(
+        session,
+        current_user,
+        execution_id,
+        source_type=source_type,
+        limit=limit,
+        offset=offset,
+    )
+    return EvidenceLinkListResponse(
+        items=[EvidenceLinkRead.model_validate(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/executions/{execution_id}/recommendations",
+    response_model=ResearchRecommendationListResponse,
+    summary="List strategic recommendations produced by an execution",
+)
+async def list_execution_recommendations(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ResearchRecommendationListResponse:
+    rows, total = await _ws(research_manager).list_recommendations(
+        session, current_user, execution_id=execution_id, limit=limit, offset=offset
+    )
+    return ResearchRecommendationListResponse(
+        items=[_to_rec_read(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/recommendations",
+    response_model=ResearchRecommendationListResponse,
+    summary="List strategic recommendations across organization executions",
+)
+async def list_organization_recommendations(
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    organization_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ResearchRecommendationListResponse:
+    rows, total = await _ws(research_manager).list_recommendations(
+        session, current_user, organization_id=organization_id, limit=limit, offset=offset
+    )
+    return ResearchRecommendationListResponse(
+        items=[_to_rec_read(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/recommendations/{recommendation_id}/decision",
+    response_model=ResearchRecommendationRead,
+    summary="Approve or reject a strategic recommendation (respects active HITL gates)",
+)
+async def decide_recommendation(
+    recommendation_id: UUID,
+    payload: RecommendationDecisionRequest,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> ResearchRecommendationRead:
+    row = await _ws(research_manager).decide_recommendation(
+        session,
+        current_user,
+        recommendation_id=recommendation_id,
+        decision=payload.decision,
+        reason=payload.reason,
+    )
+    return _to_rec_read(row)
+
+
+@router.post(
+    "/executions/{execution_id}/report",
+    response_model=AutonomousReportRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Consolidate or retrieve persisted autonomous decision report",
+)
+async def create_execution_report(
+    execution_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousReportRead:
+    row = await _ws(research_manager).create_or_get_report(session, current_user, execution_id)
+    return AutonomousReportRead.model_validate(row)
+
+
+@router.get(
+    "/reports",
+    response_model=AutonomousReportListResponse,
+    summary="List persisted autonomous research reports",
+)
+async def list_autonomous_reports(
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    organization_id: UUID | None = Query(default=None),
+    project_id: UUID | None = Query(default=None),
+    execution_id: UUID | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> AutonomousReportListResponse:
+    rows, total = await _ws(research_manager).list_reports(
+        session,
+        current_user,
+        organization_id=organization_id,
+        project_id=project_id,
+        execution_id=execution_id,
+        limit=limit,
+        offset=offset,
+    )
+    return AutonomousReportListResponse(
+        items=[AutonomousReportRead.model_validate(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/reports/{report_id}",
+    response_model=AutonomousReportRead,
+    summary="Retrieve one autonomous research report",
+)
+async def get_autonomous_report(
+    report_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+) -> AutonomousReportRead:
+    row = await _ws(research_manager).get_report_detail(session, current_user, report_id)
+    return AutonomousReportRead.model_validate(row)
+
+
+@router.get(
+    "/reports/{report_id}/export",
+    summary="Export an autonomous research report as JSON or ReportLab PDF",
+)
+async def export_autonomous_report(
+    report_id: UUID,
+    current_user: CurrentUser,
+    session: DbSession,
+    research_manager: ResearchManagerDep,
+    export_format: str = Query(default="json", alias="format"),
+) -> Response:
+    payload, media_type, filename = await _ws(research_manager).export_report(
+        session, current_user, report_id=report_id, export_format=export_format
+    )
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ----------------------------------------------------------------------
+# Stage 5 HITL Approvals & Execution Control (Preserved)
+# ----------------------------------------------------------------------
 
 
 @router.post(

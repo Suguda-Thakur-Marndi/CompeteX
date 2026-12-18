@@ -7,6 +7,23 @@ import { createQueryClient } from '@/lib/queryClient'
 import { AnomalyCenterPage } from '@/pages/AnomalyCenterPage'
 import { AiInsightsPage } from '@/pages/AiInsightsPage'
 import { AlertCenterPage } from '@/pages/AlertCenterPage'
+import {
+  AutonomousResearchApprovalDetailPage,
+  AutonomousResearchApprovalInboxPage,
+  AutonomousResearchBuilderPage,
+  AutonomousResearchDashboardPage,
+  AutonomousResearchDetailPage,
+  AutonomousResearchProjectDetailPage,
+  AutonomousResearchProjectsPage,
+} from '@/pages/AutonomousResearchPages'
+import { ApprovalInboxModule } from '@/modules/autonomous_research/ApprovalInboxModule'
+import { ExecutionMonitorPanel } from '@/modules/autonomous_research/ExecutionMonitorPanel'
+import { ExecutionOverviewPlanTab } from '@/modules/autonomous_research/ExecutionWorkspaceShell'
+import {
+  EvidenceExplorerPanel,
+  FindingsWorkspacePanel,
+} from '@/modules/autonomous_research/FindingsEvidencePanel'
+import { RecommendationsReportsPanel } from '@/modules/autonomous_research/RecommendationsReportsPanel'
 import { ChangeIntelligencePage } from '@/pages/ChangeIntelligencePage'
 import { CompetitorTrendsPage } from '@/pages/CompetitorTrendsPage'
 import { CompetitorsPage } from '@/pages/CompetitorsPage'
@@ -51,6 +68,32 @@ export function AppRoutes() {
         <Route element={<AppLayout />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/research" element={<ResearchWorkspacePage />} />
+          <Route path="/autonomous-research" element={<AutonomousResearchDashboardPage />} />
+          <Route
+            path="/autonomous-research/projects"
+            element={<AutonomousResearchProjectsPage />}
+          />
+          <Route
+            path="/autonomous-research/projects/:projectId"
+            element={<AutonomousResearchProjectDetailPage />}
+          />
+          <Route path="/autonomous-research/new" element={<AutonomousResearchBuilderPage />} />
+          <Route
+            path="/autonomous-research/approvals"
+            element={<AutonomousResearchApprovalInboxPage />}
+          />
+          <Route
+            path="/autonomous-research/approvals/:approvalId"
+            element={<AutonomousResearchApprovalDetailPage />}
+          />
+          <Route path="/autonomous-research/:id" element={<AutonomousResearchDetailPage />}>
+            <Route index element={<ExecutionOverviewPlanTab />} />
+            <Route path="execution" element={<ExecutionMonitorPanel />} />
+            <Route path="findings" element={<FindingsWorkspacePanel />} />
+            <Route path="recommendations" element={<RecommendationsReportsPanel />} />
+            <Route path="evidence" element={<EvidenceExplorerPanel />} />
+            <Route path="approvals" element={<ApprovalInboxModule />} />
+          </Route>
           <Route path="/sources" element={<DataSourcesPage />} />
           <Route path="/connectors" element={<ConnectorMarketplacePage />} />
           <Route path="/connectors/:id" element={<ConnectorDetailPage />} />
