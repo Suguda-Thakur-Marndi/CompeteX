@@ -84,6 +84,9 @@ class MarketRead(BaseModel):
     currency_code: str
     region: str
     marketplace_domain: str | None
+    default_locale: str | None = None
+    timezone: str | None = None
+    supported_languages: list[str] = Field(default_factory=lambda: ["en"])
     is_active: bool
     created_at: datetime
     updated_at: datetime

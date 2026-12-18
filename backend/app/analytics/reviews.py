@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.analytics.common import ensure_utc
+from app.models.connector import ReviewObservation
 from app.models.product import Product
 
 TOPIC_PATTERNS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -115,6 +116,7 @@ class ReviewAnalyticsService:
             {p.source.source_key for p in products if p.source and p.source.source_key}
         )
 
+        collected_pairs: list[tuple[str, str, dict[str, Any]]] = []
         for prod in products:
             raw = prod.raw_attributes if isinstance(prod.raw_attributes, dict) else {}
             source_key = prod.source.source_key if prod.source else "unknown"
@@ -204,93 +206,165 @@ class ReviewAnalyticsService:
                     )
 
             for obs in extracted_items:
-                observations.append(obs)
-                sent = obs["sentiment"]
-                sentiment_dist[sent] = sentiment_dist.get(sent, 0) + 1
+                collected_pairs.append((comp_key, comp_name, obs))
 
-                r_val = obs.get("rating_value")
-                if r_val is not None:
-                    ratings.append(r_val)
-                    star_key = str(max(1, min(5, round(r_val))))
-                    rating_hist[star_key] += 1
-
-                day = obs["bucket_day"]
-                t_bucket = trend_buckets.setdefault(
-                    day,
-                    {"date": day, "positive": 0, "neutral": 0, "negative": 0, "total": 0},
+        # Include Phase 8 permitted review_observations cleanly while enforcing text permissions
+        rev_stmt = select(ReviewObservation).where(
+            ReviewObservation.organization_id == organization_id
+        )
+        if product_id is not None:
+            rev_stmt = rev_stmt.where(ReviewObservation.product_id == product_id)
+        prod_lookup = {p.id: p for p in products}
+        for rev_row in (await session.execute(rev_stmt)).scalars().all():
+            obs_dt = ensure_utc(rev_row.reviewed_at) or ensure_utc(rev_row.created_at)
+            if dt_from and obs_dt and obs_dt < dt_from:
+                continue
+            if dt_to and obs_dt and obs_dt > dt_to:
+                continue
+            linked_prod = prod_lookup.get(rev_row.product_id) if rev_row.product_id else None
+            c_name = (
+                linked_prod.competitor.name
+                if linked_prod and linked_prod.competitor
+                else (
+                    linked_prod.brand
+                    if linked_prod and linked_prod.brand
+                    else "Licensed Review Source"
                 )
-                t_bucket["total"] += 1
-                if sent in ("positive", "neutral", "negative"):
-                    t_bucket[sent] += 1
-
-                c_entry = competitor_stats.setdefault(
-                    comp_key,
+            )
+            c_key = (
+                str(linked_prod.competitor_id)
+                if linked_prod and linked_prod.competitor_id
+                else f"source:{rev_row.source_id}"
+            )
+            scale_max = float(rev_row.rating_scale_max or 5) or 5.0
+            raw_rating = float(rev_row.rating) if rev_row.rating is not None else None
+            norm_rating = (
+                round((raw_rating / scale_max) * 5.0, 2)
+                if raw_rating is not None and scale_max != 5.0
+                else raw_rating
+            )
+            rev_text = rev_row.review_text if rev_row.text_access_permitted else None
+            collected_pairs.append(
+                (
+                    c_key,
+                    c_name,
                     {
-                        "competitor_id": obs["competitor_id"],
-                        "competitor_name": comp_name,
-                        "review_count": 0,
-                        "ratings": [],
-                        "positive": 0,
-                        "neutral": 0,
-                        "negative": 0,
+                        "product_id": str(rev_row.product_id)
+                        if rev_row.product_id
+                        else str(rev_row.id),
+                        "product_title": linked_prod.title
+                        if linked_prod
+                        else "Merchant Service Review",
+                        "competitor_id": str(linked_prod.competitor_id)
+                        if linked_prod and linked_prod.competitor_id
+                        else None,
+                        "competitor_name": c_name,
+                        "country_code": linked_prod.market.country_code
+                        if linked_prod and linked_prod.market
+                        else None,
+                        "source_key": linked_prod.source.source_key
+                        if linked_prod and linked_prod.source
+                        else "review_provider",
+                        "source_url": rev_row.source_url,
+                        "rating_value": norm_rating,
+                        "rating_count": rev_row.aggregate_review_count,
+                        "review_text": rev_text,
+                        "author": None,
+                        "published_at": obs_dt.isoformat() if obs_dt else None,
+                        "bucket_day": obs_dt.strftime("%Y-%m-%d") if obs_dt else "unknown",
+                        "sentiment": _infer_sentiment(norm_rating, rev_text),
                     },
                 )
-                c_entry["review_count"] += 1
-                if r_val is not None:
-                    c_entry["ratings"].append(r_val)
-                if sent in ("positive", "neutral", "negative"):
-                    c_entry[sent] += 1
+            )
 
-                text = obs.get("review_text") or ""
-                if text:
-                    lowered = text.lower()
-                    is_req = bool(_FEATURE_REQUEST_RE.search(lowered))
+        for comp_key, comp_name, obs in collected_pairs:
+            observations.append(obs)
+            sent = obs["sentiment"]
+            sentiment_dist[sent] = sentiment_dist.get(sent, 0) + 1
+
+            r_val = obs.get("rating_value")
+            if r_val is not None:
+                ratings.append(r_val)
+                star_key = str(max(1, min(5, round(r_val))))
+                rating_hist[star_key] += 1
+
+            day = obs["bucket_day"]
+            t_bucket = trend_buckets.setdefault(
+                day,
+                {"date": day, "positive": 0, "neutral": 0, "negative": 0, "total": 0},
+            )
+            t_bucket["total"] += 1
+            if sent in ("positive", "neutral", "negative"):
+                t_bucket[sent] += 1
+
+            c_entry = competitor_stats.setdefault(
+                comp_key,
+                {
+                    "competitor_id": obs["competitor_id"],
+                    "competitor_name": comp_name,
+                    "review_count": 0,
+                    "ratings": [],
+                    "positive": 0,
+                    "neutral": 0,
+                    "negative": 0,
+                },
+            )
+            c_entry["review_count"] += 1
+            if r_val is not None:
+                c_entry["ratings"].append(r_val)
+            if sent in ("positive", "neutral", "negative"):
+                c_entry[sent] += 1
+
+            text = obs.get("review_text") or ""
+            if text:
+                lowered = text.lower()
+                is_req = bool(_FEATURE_REQUEST_RE.search(lowered))
+                if is_req:
+                    feature_requests.append(
+                        {
+                            "product_id": obs["product_id"],
+                            "product_title": obs["product_title"],
+                            "excerpt": text[:280],
+                            "source_url": obs["source_url"],
+                        }
+                    )
+                matched_keys = [
+                    t_key
+                    for t_key, (_, keywords) in TOPIC_PATTERNS.items()
+                    if any(kw in lowered for kw in keywords)
+                ]
+                for t_key in matched_keys:
+                    label, _ = TOPIC_PATTERNS[t_key]
+                    ts = topic_stats.setdefault(
+                        t_key,
+                        {
+                            "topic_key": t_key,
+                            "topic_label": label,
+                            "mention_count": 0,
+                            "positive_count": 0,
+                            "neutral_count": 0,
+                            "negative_count": 0,
+                            "feature_request_count": 0,
+                            "ratings": [],
+                            "sample_excerpts": [],
+                            "source_urls": set(),
+                            "product_ids": set(),
+                            "competitor_ids": set(),
+                        },
+                    )
+                    ts["mention_count"] += 1
+                    if sent in ("positive", "neutral", "negative"):
+                        ts[f"{sent}_count"] += 1
                     if is_req:
-                        feature_requests.append(
-                            {
-                                "product_id": obs["product_id"],
-                                "product_title": obs["product_title"],
-                                "excerpt": text[:280],
-                                "source_url": obs["source_url"],
-                            }
-                        )
-                    matched_keys = [
-                        t_key
-                        for t_key, (_, keywords) in TOPIC_PATTERNS.items()
-                        if any(kw in lowered for kw in keywords)
-                    ]
-                    for t_key in matched_keys:
-                        label, _ = TOPIC_PATTERNS[t_key]
-                        ts = topic_stats.setdefault(
-                            t_key,
-                            {
-                                "topic_key": t_key,
-                                "topic_label": label,
-                                "mention_count": 0,
-                                "positive_count": 0,
-                                "neutral_count": 0,
-                                "negative_count": 0,
-                                "feature_request_count": 0,
-                                "ratings": [],
-                                "sample_excerpts": [],
-                                "source_urls": set(),
-                                "product_ids": set(),
-                                "competitor_ids": set(),
-                            },
-                        )
-                        ts["mention_count"] += 1
-                        if sent in ("positive", "neutral", "negative"):
-                            ts[f"{sent}_count"] += 1
-                        if is_req:
-                            ts["feature_request_count"] += 1
-                        if r_val is not None:
-                            ts["ratings"].append(r_val)
-                        if len(ts["sample_excerpts"]) < 5:
-                            ts["sample_excerpts"].append(text[:240])
-                        ts["source_urls"].add(obs["source_url"])
-                        ts["product_ids"].add(obs["product_id"])
-                        if obs["competitor_id"]:
-                            ts["competitor_ids"].add(obs["competitor_id"])
+                        ts["feature_request_count"] += 1
+                    if r_val is not None:
+                        ts["ratings"].append(r_val)
+                    if len(ts["sample_excerpts"]) < 5:
+                        ts["sample_excerpts"].append(text[:240])
+                    ts["source_urls"].add(obs["source_url"])
+                    ts["product_ids"].add(obs["product_id"])
+                    if obs["competitor_id"]:
+                        ts["competitor_ids"].add(obs["competitor_id"])
 
         has_text = any(bool(o.get("review_text")) for o in observations)
         if not observations:

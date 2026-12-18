@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent_research import MatchValidationStatus, ProductMatchResult, QAStatus
+from app.models.connector import ProductMatchReview
 from app.models.product import Product
 
 
@@ -75,13 +76,22 @@ async def build_validated_match_groups(
         ProductMatchResult.qa_status != QAStatus.REJECTED.value,
     )
     rows = list((await session.execute(stmt)).scalars().all())
-    if not rows:
+    review_stmt = select(ProductMatchReview).where(
+        ProductMatchReview.organization_id == organization_id,
+        ProductMatchReview.review_status == "approved",
+        ProductMatchReview.classification.in_(("EXACT_MATCH", "STRONG_MATCH", "POSSIBLE_MATCH")),
+    )
+    approved_reviews = list((await session.execute(review_stmt)).scalars().all())
+    if not rows and not approved_reviews:
         return {}
 
     adj: dict[UUID, set[UUID]] = defaultdict(set)
     for row in rows:
         adj[row.primary_product_id].add(row.matched_product_id)
         adj[row.matched_product_id].add(row.primary_product_id)
+    for rev in approved_reviews:
+        adj[rev.primary_product_id].add(rev.candidate_product_id)
+        adj[rev.candidate_product_id].add(rev.primary_product_id)
 
     visited: set[UUID] = set()
     product_to_group: dict[UUID, str] = {}

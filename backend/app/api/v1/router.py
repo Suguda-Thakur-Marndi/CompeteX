@@ -7,8 +7,11 @@ from app.api.v1 import (
     alerts,
     analytics,
     auth,
+    autonomous_research,
     changes,
     collections,
+    connectors,
+    forecasting,
     health,
     markets,
     monitoring,
@@ -33,6 +36,7 @@ api_v1_router.include_router(collections.router)
 api_v1_router.include_router(products.router)
 api_v1_router.include_router(proxies.router)
 api_v1_router.include_router(agent_research.router)
+api_v1_router.include_router(autonomous_research.router)
 api_v1_router.include_router(analytics.router)
 api_v1_router.include_router(monitoring.router)
 api_v1_router.include_router(changes.router)
@@ -40,3 +44,5 @@ api_v1_router.include_router(alerts.router)
 api_v1_router.include_router(notifications.router)
 api_v1_router.include_router(strategic_intelligence.router)
 api_v1_router.include_router(simulations.router)
+api_v1_router.include_router(connectors.router)
+api_v1_router.include_router(forecasting.router)

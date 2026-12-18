@@ -63,7 +63,10 @@ async def db_session(prepare_test_database: None) -> AsyncIterator[AsyncSession]
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE simulation_comparison_items, simulation_comparisons, "
+                "TRUNCATE TABLE autonomous_research_reports, research_approvals, "
+                "research_recommendations, research_evidence_links, research_findings, "
+                "research_execution_plans, research_objectives, autonomous_research_projects, "
+                "simulation_comparison_items, simulation_comparisons, "
                 "simulation_results, simulation_runs, simulation_assumptions, "
                 "simulation_scenarios, executive_reports, strategic_recommendations, "
                 "product_positioning_analyses, pricing_strategy_recommendations, "

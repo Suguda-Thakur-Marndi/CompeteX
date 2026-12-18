@@ -158,6 +158,35 @@ class Settings(BaseSettings):
     strategic_min_reviews_threshold: int = 3
     strategic_ai_enabled: bool = True
 
+    # Phase 8 Multi-Source Connector Ecosystem & Encrypted Vault Settings
+    connector_secret_encryption_key: str | None = None
+    connector_default_timeout_seconds: float = 20.0
+    connector_default_freshness_hours: int = 24
+    connector_max_feed_bytes: int = 5242880
+    serpapi_api_key: str | None = None
+    dataforseo_login: str | None = None
+    dataforseo_password: str | None = None
+    trustpilot_api_key: str | None = None
+    trustpilot_api_secret: str | None = None
+    yotpo_app_key: str | None = None
+    yotpo_secret_key: str | None = None
+    bazaarvoice_passkey: str | None = None
+
+    # Phase 9 Predictive Market Intelligence & Forecasting bounds
+    forecast_max_horizon_days: int = 90
+    forecast_max_window_days: int = 365
+    forecast_max_products_per_request: int = 20
+    forecast_max_concurrency: int = 4
+    forecast_cache_ttl_seconds: int = 300
+    forecast_stale_days: int = 30
+    forecast_ai_enabled: bool = True
+
+    # Phase 10 Human-in-the-Loop Approval Governance defaults
+    autonomous_approval_default_ttl_hours: int = 72
+    autonomous_approval_require_separation_of_duties: bool = False
+    autonomous_approval_max_auto_tool_calls: int | None = None
+    autonomous_approval_max_auto_cost_usd: float | None = None
+
     @field_validator(
         "llm_model",
         "gemini_api_key",
@@ -166,6 +195,8 @@ class Settings(BaseSettings):
         "llm_input_cost_per_1m_tokens",
         "llm_output_cost_per_1m_tokens",
         "agent_default_max_cost_usd",
+        "autonomous_approval_max_auto_tool_calls",
+        "autonomous_approval_max_auto_cost_usd",
         "smtp_host",
         "smtp_username",
         "smtp_password",
@@ -173,6 +204,15 @@ class Settings(BaseSettings):
         "openfoodfacts_contact_email",
         "openfoodfacts_staging_username",
         "openfoodfacts_staging_password",
+        "connector_secret_encryption_key",
+        "serpapi_api_key",
+        "dataforseo_login",
+        "dataforseo_password",
+        "trustpilot_api_key",
+        "trustpilot_api_secret",
+        "yotpo_app_key",
+        "yotpo_secret_key",
+        "bazaarvoice_passkey",
         mode="before",
     )
     @classmethod
@@ -210,6 +250,10 @@ class Settings(BaseSettings):
         "job_max_concurrency",
         "agent_max_concurrency",
         "monitoring_max_concurrency",
+        "forecast_max_concurrency",
+        "forecast_max_horizon_days",
+        "forecast_max_window_days",
+        "forecast_max_products_per_request",
     )
     @classmethod
     def validate_positive_concurrency(cls, value: int) -> int:

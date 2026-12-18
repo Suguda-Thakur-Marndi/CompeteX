@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
+  BarChart3,
   Bell,
   BellRing,
   Building2,
@@ -10,20 +11,26 @@ import {
   FileText,
   FlaskConical,
   GitCommitHorizontal,
+  GitMerge,
   Globe,
   History,
   LayoutDashboard,
   Lightbulb,
+  LineChart,
   ListChecks,
   LogOut,
   MessageSquareText,
   Package,
+  Percent,
+  Plug,
   Radar,
   Radio,
   Settings,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Target,
+  TrendingUp,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
@@ -62,6 +69,9 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Dashboard Overview', to: '/', icon: LayoutDashboard },
       { label: 'Research Workspace', to: '/research', icon: FlaskConical },
       { label: 'Data Sources', to: '/sources', icon: Database },
+      { label: 'Connectors', to: '/connectors', icon: Plug },
+      { label: 'Data Coverage', to: '/data-coverage', icon: Globe },
+      { label: 'Product Matching', to: '/product-matching', icon: GitMerge },
       { label: 'Research History', to: '/history', icon: History },
     ],
   },
@@ -84,6 +94,17 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Recommendations', to: '/recommendations', icon: ListChecks },
       { label: 'Executive Reports', to: '/reports', icon: FileText },
       { label: 'Strategy Simulation', to: '/simulations', icon: SlidersHorizontal },
+    ],
+  },
+  {
+    title: 'Predictive Intelligence',
+    items: [
+      { label: 'Forecasting Overview', to: '/forecasting', icon: LineChart },
+      { label: 'Price Forecasting', to: '/forecasting/prices', icon: TrendingUp },
+      { label: 'Competitor Trends', to: '/forecasting/competitors', icon: Compass },
+      { label: 'Discounts & Availability', to: '/forecasting/discounts', icon: Percent },
+      { label: 'Anomaly Center', to: '/forecasting/anomalies', icon: ShieldAlert },
+      { label: 'Model Performance', to: '/forecasting/models', icon: BarChart3 },
     ],
   },
   {

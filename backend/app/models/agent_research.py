@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     Numeric,
@@ -20,15 +22,21 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
+    from app.models.autonomous_research import AutonomousResearchProject
     from app.models.competitor import Competitor
     from app.models.market import Market
     from app.models.product import Product
+
+
+_JSONBType = JSON().with_variant(JSONB(), "postgresql")
 
 
 class ResearchExecutionStatus(StrEnum):
@@ -41,6 +49,8 @@ class ResearchExecutionStatus(StrEnum):
     PARTIALLY_COMPLETED = "partially_completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    PAUSED = "paused"
+    AWAITING_APPROVAL = "awaiting_approval"
 
 
 class ResearchDepth(StrEnum):
@@ -109,8 +119,32 @@ class ResearchExecution(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "idempotency_key",
             name="uq_research_exec_org_idempotency",
         ),
+        UniqueConstraint(
+            "organization_id",
+            "id",
+            name="uq_research_exec_org_id",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "autonomous_project_id"],
+            ["autonomous_research_projects.organization_id", "autonomous_research_projects.id"],
+            name="fk_research_exec_org_auto_proj",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "objective_id"],
+            ["research_objectives.organization_id", "research_objectives.id"],
+            name="fk_research_exec_org_obj",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "execution_plan_id"],
+            ["research_execution_plans.organization_id", "research_execution_plans.id"],
+            name="fk_research_exec_org_plan",
+            ondelete="RESTRICT",
+        ),
         Index("ix_research_exec_org_status", "organization_id", "status"),
         Index("ix_research_exec_next_sched", "next_scheduled_at"),
+        CheckConstraint("jsonb_typeof(selected_agents) = 'array'", name="exec_selected_agents_arr"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -122,6 +156,21 @@ class ResearchExecution(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("research_projects.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    autonomous_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        index=True,
+        nullable=True,
+    )
+    objective_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        index=True,
+        nullable=True,
+    )
+    execution_plan_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
         index=True,
         nullable=True,
     )
@@ -208,8 +257,28 @@ class ResearchExecution(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pause_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    workflow_version: Mapped[str] = mapped_column(
+        String(32),
+        default="phase3_v1",
+        server_default=text("'phase3_v1'"),
+        nullable=False,
+    )
+    selected_agents: Mapped[list[str]] = mapped_column(
+        _JSONBType,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+        nullable=False,
+    )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    autonomous_project: Mapped[AutonomousResearchProject | None] = relationship(
+        back_populates="executions",
+        foreign_keys=[autonomous_project_id],
+        overlaps="executions",
+    )
 
     plan: Mapped[ResearchPlanRecord | None] = relationship(
         back_populates="execution",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, String, text
+from sqlalchemy import JSON, Boolean, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -30,6 +30,12 @@ class Market(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     marketplace_domain: Mapped[str | None] = mapped_column(String(255), nullable=True)
     default_locale: Mapped[str | None] = mapped_column(String(16), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    supported_languages: Mapped[list[str]] = mapped_column(
+        JSON,
+        default=lambda: ["en"],
+        server_default=text("'[\"en\"]'"),
+        nullable=False,
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,

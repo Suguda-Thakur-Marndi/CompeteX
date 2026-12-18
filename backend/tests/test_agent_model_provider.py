@@ -6,7 +6,11 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from app.agents.llm.provider import LangChainModelProvider, ModelProviderError
+from app.agents.llm.provider import (
+    LangChainModelProvider,
+    ModelProviderError,
+    _sanitize_error_message,
+)
 from app.core.config import Settings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
@@ -229,3 +233,16 @@ async def test_invalid_structured_output_and_timeout_respect_retry_limits() -> N
     assert timeout_exc.value.code == "MODEL_TIMEOUT"
     assert timeout_exc.value.status_code == 504
     assert slow_chat.call_count == 2
+
+
+def test_secret_sanitization_redacts_openai_gemini_and_aq_tokens() -> None:
+    raw = (
+        "Error calling https://generativelanguage.googleapis.com?key=AQ.TestSecretToken_123 "
+        "with Bearer abcdef123456 or AIzaSyFakeKey999999 and sk-FakeOpenAIKey999"
+    )
+    scrubbed = _sanitize_error_message(raw)
+    assert "AQ.TestSecretToken_123" not in scrubbed
+    assert "abcdef123456" not in scrubbed
+    assert "AIzaSyFakeKey999999" not in scrubbed
+    assert "sk-FakeOpenAIKey999" not in scrubbed
+    assert "***REDACTED***" in scrubbed

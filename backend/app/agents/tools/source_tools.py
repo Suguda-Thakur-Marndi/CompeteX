@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.agents.tools.context import AgentToolContext
+from app.models.connector import ConnectorConfiguration
 from app.repositories.collection import ResearchSourceRepository
 from app.repositories.market import MarketRepository
 
@@ -72,3 +77,41 @@ async def check_market_configuration(
         "unsupported_countries": unsupported,
         "all_active_countries": sorted(by_country.keys()),
     }
+
+
+async def list_permitted_org_connectors(
+    ctx: AgentToolContext,
+    organization_id: UUID,
+) -> list[dict[str, Any]]:
+    """Return enabled Phase 8 tenant connectors with verified Source Policy permission."""
+    async with ctx.session_factory() as session:
+        rows = list(
+            (
+                await session.execute(
+                    select(ConnectorConfiguration)
+                    .options(selectinload(ConnectorConfiguration.policy))
+                    .where(
+                        ConnectorConfiguration.organization_id == organization_id,
+                        ConnectorConfiguration.enabled.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        permitted: list[dict[str, Any]] = []
+        for cfg in rows:
+            if cfg.policy is None or not cfg.policy.permission_granted:
+                continue
+            permitted.append(
+                {
+                    "configuration_id": str(cfg.id),
+                    "connector_key": cfg.connector_key,
+                    "name": cfg.name,
+                    "lifecycle_state": cfg.lifecycle_state,
+                    "allowed_domains": list(cfg.policy.allowed_domains or cfg.allowed_domains),
+                    "allowed_countries": list(cfg.policy.allowed_countries or []),
+                    "allowed_categories": list(cfg.policy.allowed_categories or []),
+                }
+            )
+        return permitted

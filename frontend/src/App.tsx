@@ -4,30 +4,40 @@ import { ProtectedRoute } from '@/components/ProtectedRoute'
 import { AuthProvider } from '@/hooks/AuthProvider'
 import { AppLayout } from '@/layouts/AppLayout'
 import { createQueryClient } from '@/lib/queryClient'
+import { AnomalyCenterPage } from '@/pages/AnomalyCenterPage'
 import { AiInsightsPage } from '@/pages/AiInsightsPage'
 import { AlertCenterPage } from '@/pages/AlertCenterPage'
+import { ChangeIntelligencePage } from '@/pages/ChangeIntelligencePage'
+import { CompetitorTrendsPage } from '@/pages/CompetitorTrendsPage'
+import { CompetitorsPage } from '@/pages/CompetitorsPage'
+import { ConnectorDetailPage } from '@/pages/ConnectorDetailPage'
+import { ConnectorMarketplacePage } from '@/pages/ConnectorMarketplacePage'
+import { DashboardPage } from '@/pages/DashboardPage'
+import { DataCoveragePage } from '@/pages/DataCoveragePage'
+import { DataSourcesPage } from '@/pages/DataSourcesPage'
+import { DiscountTrendsPage } from '@/pages/DiscountTrendsPage'
 import { ExecutiveReportDetailPage } from '@/pages/ExecutiveReportDetailPage'
 import { ExecutiveReportsPage } from '@/pages/ExecutiveReportsPage'
-import { RecommendationsPage } from '@/pages/RecommendationsPage'
-import { StrategyCenterPage } from '@/pages/StrategyCenterPage'
-import { ChangeIntelligencePage } from '@/pages/ChangeIntelligencePage'
-import { CompetitorsPage } from '@/pages/CompetitorsPage'
-import { DashboardPage } from '@/pages/DashboardPage'
-import { DataSourcesPage } from '@/pages/DataSourcesPage'
+import { ForecastingOverviewPage } from '@/pages/ForecastingOverviewPage'
 import { GlobalMarketsPage } from '@/pages/GlobalMarketsPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MarketOpportunitiesPage } from '@/pages/MarketOpportunitiesPage'
+import { ModelPerformancePage } from '@/pages/ModelPerformancePage'
 import { MonitoringCenterPage } from '@/pages/MonitoringCenterPage'
 import { MonitoringDetailPage } from '@/pages/MonitoringDetailPage'
 import { NotificationSettingsPage } from '@/pages/NotificationSettingsPage'
+import { PriceForecastingPage } from '@/pages/PriceForecastingPage'
 import { PriceIntelligencePage } from '@/pages/PriceIntelligencePage'
 import { ProductIntelligencePage } from '@/pages/ProductIntelligencePage'
+import { ProductMatchingPage } from '@/pages/ProductMatchingPage'
+import { RecommendationsPage } from '@/pages/RecommendationsPage'
 import { RegisterPage } from '@/pages/RegisterPage'
 import { ResearchHistoryPage } from '@/pages/ResearchHistoryPage'
 import { ResearchWorkspacePage } from '@/pages/ResearchWorkspacePage'
 import { ReviewIntelligencePage } from '@/pages/ReviewIntelligencePage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SimulationsPage } from '@/pages/SimulationsPage'
+import { StrategyCenterPage } from '@/pages/StrategyCenterPage'
 
 const defaultQueryClient = createQueryClient()
 
@@ -42,6 +52,10 @@ export function AppRoutes() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/research" element={<ResearchWorkspacePage />} />
           <Route path="/sources" element={<DataSourcesPage />} />
+          <Route path="/connectors" element={<ConnectorMarketplacePage />} />
+          <Route path="/connectors/:id" element={<ConnectorDetailPage />} />
+          <Route path="/data-coverage" element={<DataCoveragePage />} />
+          <Route path="/product-matching" element={<ProductMatchingPage />} />
           <Route path="/competitors" element={<CompetitorsPage />} />
           <Route path="/products" element={<ProductIntelligencePage />} />
           <Route path="/pricing" element={<PriceIntelligencePage />} />
@@ -58,6 +72,12 @@ export function AppRoutes() {
         <Route path="/reports" element={<ExecutiveReportsPage />} />
         <Route path="/reports/:id" element={<ExecutiveReportDetailPage />} />
           <Route path="/simulations" element={<SimulationsPage />} />
+          <Route path="/forecasting" element={<ForecastingOverviewPage />} />
+          <Route path="/forecasting/prices" element={<PriceForecastingPage />} />
+          <Route path="/forecasting/competitors" element={<CompetitorTrendsPage />} />
+          <Route path="/forecasting/discounts" element={<DiscountTrendsPage />} />
+          <Route path="/forecasting/anomalies" element={<AnomalyCenterPage />} />
+          <Route path="/forecasting/models" element={<ModelPerformancePage />} />
           <Route path="/history" element={<ResearchHistoryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/notifications" element={<NotificationSettingsPage />} />

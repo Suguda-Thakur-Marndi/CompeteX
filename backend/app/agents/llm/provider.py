@@ -27,7 +27,9 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 
-_SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_\-\*]{4,}|AIza[A-Za-z0-9_\-]{6,}|Bearer\s+\S+)")
+_SECRET_RE = re.compile(
+    r"(sk-[A-Za-z0-9_\-\*]{4,}|AIza[A-Za-z0-9_\-]{6,}|AQ\.[A-Za-z0-9_\-\.]{6,}|Bearer\s+\S+|(?<=key=)[A-Za-z0-9_\-\.]{6,})"
+)
 
 
 def _sanitize_error_message(message: str) -> str:

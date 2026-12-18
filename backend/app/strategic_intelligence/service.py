@@ -703,6 +703,60 @@ class StrategicIntelligenceService:
         built = self.report_generator.build(
             bundle, title=payload.title, report_type=payload.report_type
         )
+
+        # Optionally include persisted Phase 9 predictive context on newly created reports
+        from app.models.forecasting import ForecastRun, MarketAnomaly
+
+        pred_runs = list(
+            (
+                await self.session.execute(
+                    select(ForecastRun)
+                    .where(ForecastRun.organization_id == org_id)
+                    .order_by(desc(ForecastRun.created_at))
+                    .limit(10)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        open_anoms = list(
+            (
+                await self.session.execute(
+                    select(MarketAnomaly)
+                    .where(
+                        MarketAnomaly.organization_id == org_id,
+                        MarketAnomaly.status == "open",
+                    )
+                    .order_by(desc(MarketAnomaly.detected_at))
+                    .limit(10)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if pred_runs or open_anoms:
+            built["sections"]["predictive_intelligence"] = {
+                "forecast_runs": [
+                    {
+                        "id": str(fr.id),
+                        "product": fr.product_title_snapshot,
+                        "model_key": fr.model_key,
+                        "eligibility_status": fr.eligibility_status,
+                        "confidence_tier": fr.confidence_tier,
+                        "horizon_days": fr.horizon_days,
+                    }
+                    for fr in pred_runs
+                ],
+                "open_anomalies": [
+                    {
+                        "id": str(an.id),
+                        "anomaly_type": an.anomaly_type,
+                        "severity": an.severity,
+                        "summary": an.summary,
+                    }
+                    for an in open_anoms
+                ],
+            }
         report = ExecutiveReport(
             organization_id=org_id,
             analysis_run_id=run.id,

@@ -37,6 +37,13 @@ from app.agents.state import ResearchState
 from app.agents.tools.context import AgentToolContext
 from app.analytics.fx_provider import build_exchange_rate_provider
 from app.analytics.materializer import AnalyticsMaterializer
+from app.autonomous_research.agent_registry import PHASE10_WORKFLOW_VERSION
+from app.autonomous_research.approvals import (
+    RESEARCH_PAUSE_KEY_PREFIX,
+    ApprovalGovernanceService,
+    run_approval_expiration_tick,
+)
+from app.autonomous_research.service import AutonomousResearchService
 from app.core.config import Settings, get_settings
 from app.core.exceptions import ConflictError
 from app.jobs.manager import JobManager, get_job_manager
@@ -78,6 +85,7 @@ class ResearchExecutionManager:
         self._runtimes: dict[str, AgentRuntime] = {}
         self._local_subscribers: dict[UUID, set[asyncio.Queue[dict[str, Any]]]] = {}
         self._cancel_events: dict[UUID, asyncio.Event] = {}
+        self._pause_events: dict[UUID, asyncio.Event] = {}
         self._semaphore = asyncio.Semaphore(settings.agent_max_concurrency)
         self._local_queue: asyncio.Queue[UUID] = asyncio.Queue()
         self._stop_event = asyncio.Event()
@@ -148,11 +156,12 @@ class ResearchExecutionManager:
                 return self._checkpointer
 
     async def start_worker(self) -> None:
-        """Initialize checkpointer, recover interrupted runs, and start worker/scheduler."""
+        """Initialize checkpointer, expire/reconcile approvals, recover runs, and start loops."""
         if not self.settings.agent_worker_enabled or self._worker_task is not None:
             return
         await self.ensure_checkpointer()
         self._stop_event.clear()
+        await self.expire_and_recover_approvals()
         await self.recover_unfinished_executions()
         self._worker_task = asyncio.create_task(
             self._worker_loop(),
@@ -166,6 +175,33 @@ class ResearchExecutionManager:
             "Agent research worker started (max_concurrency=%s)",
             self.settings.agent_max_concurrency,
         )
+
+    async def expire_and_recover_approvals(self) -> dict[str, Any]:
+        """Idempotently expire overdue HITL approvals and unstick interrupted awaiting runs."""
+        return await run_approval_expiration_tick(
+            settings=self.settings,
+            session_factory=self.session_factory,
+            research_manager=self,
+        )
+
+    async def signal_pause(self, execution_id: UUID) -> None:
+        """Signal an active Phase 10 workflow to pause cleanly at the next node boundary."""
+        ev = self._pause_events.setdefault(execution_id, asyncio.Event())
+        ev.set()
+        if self.redis_client is not None:
+            with contextlib.suppress(RedisError, OSError):
+                await self.redis_client.setex(
+                    f"{RESEARCH_PAUSE_KEY_PREFIX}{execution_id}", 86400, "1"
+                )
+
+    async def clear_pause(self, execution_id: UUID) -> None:
+        """Clear pause signals prior to checkpoint resumption."""
+        ev = self._pause_events.get(execution_id)
+        if ev is not None:
+            ev.clear()
+        if self.redis_client is not None:
+            with contextlib.suppress(RedisError, OSError):
+                await self.redis_client.delete(f"{RESEARCH_PAUSE_KEY_PREFIX}{execution_id}")
 
     async def stop_worker(self) -> None:
         """Gracefully stop background loops, active graph runs, and checkpoint pool."""
@@ -224,15 +260,29 @@ class ResearchExecutionManager:
         session: AsyncSession,
         execution: ResearchExecution,
     ) -> ResearchExecution:
-        """Cancel a pending, queued, or running research execution cleanly."""
+        """Cancel a pending, queued, running, paused, or awaiting_approval execution cleanly."""
         cancellable = {
             ResearchExecutionStatus.PENDING.value,
             ResearchExecutionStatus.QUEUED.value,
             ResearchExecutionStatus.RUNNING.value,
+            ResearchExecutionStatus.PAUSED.value,
+            ResearchExecutionStatus.AWAITING_APPROVAL.value,
         }
         if execution.status not in cancellable:
             raise ConflictError(
                 f"Research execution in status '{execution.status}' cannot be cancelled"
+            )
+
+        if execution.workflow_version == PHASE10_WORKFLOW_VERSION:
+            await ApprovalGovernanceService(
+                settings=self.settings,
+                session_factory=self.session_factory,
+                research_manager=self,
+            ).cancel_pending_approvals_for_execution(
+                session,
+                execution=execution,
+                actor_user_id=None,
+                reason="Execution cancelled",
             )
 
         if self.redis_client is not None:
@@ -242,6 +292,7 @@ class ResearchExecutionManager:
                     3600,
                     "1",
                 )
+                await self.redis_client.delete(f"{RESEARCH_PAUSE_KEY_PREFIX}{execution.id}")
             except (RedisError, OSError) as exc:
                 logger.warning(
                     "Unable to write Redis cancel key for execution_id=%s: %s",
@@ -252,13 +303,20 @@ class ResearchExecutionManager:
         ev = self._cancel_events.get(execution.id)
         if ev is not None:
             ev.set()
+        pev = self._pause_events.get(execution.id)
+        if pev is not None:
+            pev.clear()
 
         if execution.status in (
             ResearchExecutionStatus.PENDING.value,
             ResearchExecutionStatus.QUEUED.value,
+            ResearchExecutionStatus.PAUSED.value,
+            ResearchExecutionStatus.AWAITING_APPROVAL.value,
         ):
             execution.status = ResearchExecutionStatus.CANCELLED.value
             execution.cancelled_at = datetime.now(UTC)
+            execution.paused_at = None
+            execution.pause_reason = None
             await session.commit()
             await self.publish_event(
                 execution.id,
@@ -277,7 +335,22 @@ class ResearchExecutionManager:
         session: AsyncSession,
         execution: ResearchExecution,
     ) -> ResearchExecution:
-        """Resume a failed, cancelled, or interrupted execution from its checkpoint."""
+        """Resume a failed, cancelled, paused, or verified awaiting_approval execution."""
+        if execution.workflow_version == PHASE10_WORKFLOW_VERSION:
+            p10_svc = AutonomousResearchService(
+                settings=self.settings,
+                session_factory=self.session_factory,
+                job_manager=self.job_manager,
+                redis_client=self.redis_client,
+                model_provider=self.model_provider,
+                checkpointer=self._checkpointer,
+                publish_event=self.publish_event,
+            )
+            prepared = await p10_svc.prepare_resume(session, execution)
+            await self._push_to_queues(prepared.id)
+            reloaded = await ResearchExecutionRepository(session).get_by_id(prepared.id)
+            return reloaded if reloaded is not None else prepared
+
         resumable = {
             ResearchExecutionStatus.FAILED.value,
             ResearchExecutionStatus.CANCELLED.value,
@@ -308,11 +381,15 @@ class ResearchExecutionManager:
     async def run_execution_now(self, execution_id: UUID) -> None:
         """Execute or resume a single research workflow inline with bounded concurrency."""
         cancel_event = self._cancel_events.setdefault(execution_id, asyncio.Event())
+        pause_event = self._pause_events.setdefault(execution_id, asyncio.Event())
         try:
             async with self._semaphore:
-                await self._execute_graph(execution_id, cancel_event=cancel_event)
+                await self._execute_graph(
+                    execution_id, cancel_event=cancel_event, pause_event=pause_event
+                )
         finally:
             self._cancel_events.pop(execution_id, None)
+            self._pause_events.pop(execution_id, None)
             self._runtimes.pop(str(execution_id), None)
 
     async def _execute_graph(
@@ -320,6 +397,7 @@ class ResearchExecutionManager:
         execution_id: UUID,
         *,
         cancel_event: asyncio.Event,
+        pause_event: asyncio.Event | None = None,
     ) -> None:
         async with self.session_factory() as session:
             repo = ResearchExecutionRepository(session)
@@ -332,6 +410,24 @@ class ResearchExecutionManager:
                 execution.status = ResearchExecutionStatus.CANCELLED.value
                 execution.cancelled_at = execution.cancelled_at or datetime.now(UTC)
                 await session.commit()
+                return
+
+            if execution.workflow_version == PHASE10_WORKFLOW_VERSION:
+                checkpointer = await self.ensure_checkpointer()
+                await session.commit()
+                await AutonomousResearchService(
+                    settings=self.settings,
+                    session_factory=self.session_factory,
+                    job_manager=self.job_manager,
+                    redis_client=self.redis_client,
+                    model_provider=self.model_provider,
+                    checkpointer=checkpointer,
+                    publish_event=self.publish_event,
+                ).execute_run(
+                    execution_id,
+                    cancel_event=cancel_event,
+                    pause_event=pause_event,
+                )
                 return
 
             execution.status = ResearchExecutionStatus.RUNNING.value
@@ -602,6 +698,7 @@ class ResearchExecutionManager:
                 pass
             try:
                 await self.trigger_due_followups()
+                await self.expire_and_recover_approvals()
                 for hook in list(self._scheduler_hooks):
                     await hook()
             except Exception:
