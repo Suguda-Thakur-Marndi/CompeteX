@@ -95,6 +95,44 @@ class AuthService:
         if not user.is_active:
             raise AuthenticationError("User account is inactive")
 
+        # Enforce organization-level SSO-only security policy when password fallback is disabled.
+        from sqlalchemy import select
+
+        from app.models.enterprise import OrganizationSecurityPolicy
+        from app.models.membership import OrganizationMembership
+        from app.services.sessions import record_audit_event
+
+        enforced_org = (
+            await self.session.execute(
+                select(OrganizationSecurityPolicy.organization_id)
+                .join(
+                    OrganizationMembership,
+                    OrganizationMembership.organization_id
+                    == OrganizationSecurityPolicy.organization_id,
+                )
+                .where(
+                    OrganizationMembership.user_id == user.id,
+                    OrganizationSecurityPolicy.enforce_sso.is_(True),
+                    OrganizationSecurityPolicy.allow_password_fallback.is_(False),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if enforced_org is not None:
+            await record_audit_event(
+                self.session,
+                organization_id=enforced_org,
+                actor_user_id=user.id,
+                event_type="password_login_blocked_by_sso_policy",
+                outcome="denied",
+            )
+            await self.session.commit()
+            raise AppError(
+                "Password login is disabled for your organization. Please sign in with SSO.",
+                code="SSO_REQUIRED",
+                status_code=403,
+            )
+
         await self._clear_failed_login(ident_hash=ident_hash)
         if password_needs_rehash(user.password_hash):
             user.password_hash = hash_password(payload.password)

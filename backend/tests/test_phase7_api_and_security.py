@@ -453,6 +453,7 @@ async def test_phase7_historical_fx_strict_vs_prior_and_tenant_rbac_isolation(
     hdr_b = {"Authorization": f"Bearer {tok_b}"}
 
     # Unauthenticated access rejected
+    client.cookies.clear()
     assert (await client.get("/api/v1/simulations/scenarios")).status_code == 401
     assert (await client.post("/api/v1/simulations/scenarios", json={})).status_code == 401
 

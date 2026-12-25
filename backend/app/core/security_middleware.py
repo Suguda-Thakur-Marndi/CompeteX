@@ -375,3 +375,117 @@ async def _send_json_error(
         headers.extend(extra_headers)
     await send({"type": "http.response.start", "status": status_code, "headers": headers})
     await send({"type": "http.response.body", "body": body})
+
+
+def _parse_cookie_header(raw_cookie: bytes | None) -> dict[str, str]:
+    cookies: dict[str, str] = {}
+    if not raw_cookie:
+        return cookies
+    for part in raw_cookie.decode("latin1").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            cookies[k.strip()] = v.strip()
+    return cookies
+
+
+class HttpsRedirectMiddleware:
+    """Redirect plaintext HTTP requests behind TLS ingress to HTTPS (exempting health/metrics)."""
+
+    def __init__(self, app: ASGIApp, *, settings: Settings) -> None:
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.settings.enforce_https_redirect:
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path", ""))
+        if "/health" in path or path.endswith("/metrics"):
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers") or [])
+        proto = headers.get(b"x-forwarded-proto", b"").decode("latin1").lower()
+        if proto == "http":
+            host = headers.get(b"host", b"").decode("latin1")
+            qs = scope.get("query_string") or b""
+            target = f"https://{host}{path}" + (f"?{qs.decode('latin1')}" if qs else "")
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 301,
+                    "headers": [(b"location", target.encode("latin1"))],
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+        await self.app(scope, receive, send)
+
+
+class CSRFProtectionMiddleware:
+    """Double-submit CSRF protection strictly enforced for cookie-authenticated mutations."""
+
+    _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+    _EXEMPT_SUFFIXES = (
+        "/auth/login",
+        "/auth/register",
+        "/saml/acs",
+        "/initiate",
+    )
+
+    def __init__(self, app: ASGIApp, *, settings: Settings) -> None:
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not self.settings.csrf_protection_enabled:
+            await self.app(scope, receive, send)
+            return
+        method = str(scope.get("method", "GET")).upper()
+        if method not in self._MUTATING_METHODS:
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path", ""))
+        if any(path.endswith(suffix) for suffix in self._EXEMPT_SUFFIXES):
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers") or [])
+        # Bearer-header API calls are immune to ambient browser cookie CSRF.
+        auth_hdr = headers.get(b"authorization", b"").decode("latin1")
+        if auth_hdr.lower().startswith("bearer "):
+            await self.app(scope, receive, send)
+            return
+
+        cookies = _parse_cookie_header(headers.get(b"cookie"))
+        has_auth_cookie = "competex_access_token" in cookies or "competex_refresh_token" in cookies
+        if not has_auth_cookie:
+            await self.app(scope, receive, send)
+            return
+
+        import hmac
+
+        cookie_csrf = cookies.get("competex_csrf_token", "")
+        header_csrf = headers.get(b"x-csrf-token", b"").decode("latin1").strip()
+        if not cookie_csrf or not header_csrf or not hmac.compare_digest(cookie_csrf, header_csrf):
+            _emit_security_metric("csrf_rejected", path)
+            logger.warning("CSRF validation rejected mutating cookie request path=%s", path)
+            await _send_json_error(
+                send,
+                status_code=403,
+                code="CSRF_VALIDATION_FAILED",
+                message="Invalid or missing CSRF token.",
+            )
+            return
+
+        origin = headers.get(b"origin", b"").decode("latin1").strip()
+        if origin and origin not in self.settings.cors_origins_list:
+            _emit_security_metric("csrf_origin_rejected", path)
+            await _send_json_error(
+                send,
+                status_code=403,
+                code="CSRF_ORIGIN_MISMATCH",
+                message="Request origin is not permitted.",
+            )
+            return
+
+        await self.app(scope, receive, send)

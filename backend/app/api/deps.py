@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,14 +21,23 @@ _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> User:
-    """Resolve and validate the authenticated user from a Bearer JWT token."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise AuthenticationError("Missing bearer authorization token")
+    """Resolve authenticated user from Authorization Bearer JWT or HttpOnly access cookie."""
+    token: str | None = None
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        token = credentials.credentials
+    else:
+        cookie_tok = request.cookies.get("competex_access_token")
+        if cookie_tok:
+            token = cookie_tok
 
-    payload = decode_access_token(credentials.credentials)
+    if not token:
+        raise AuthenticationError("Missing authorization token")
+
+    payload = decode_access_token(token)
     if await is_token_revoked(payload.get("jti"), get_redis_client()):
         raise AuthenticationError("Session token has been revoked")
     try:

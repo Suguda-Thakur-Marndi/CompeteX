@@ -69,10 +69,10 @@ jobs:
           pip install ".[dev]" pip-audit
 
       - name: Ruff format check
-        run: ruff format --check app tests alembic/versions/20261217_0012_phase10_autonomous_decision_agents.py alembic/versions/20261219_0013_phase11_performance_indexes.py
+        run: ruff format --check app tests alembic/versions/20261217_0012_phase10_autonomous_decision_agents.py alembic/versions/20261219_0013_phase11_performance_indexes.py alembic/versions/20261219_0014_phase12_enterprise_sso_sessions_governance.py
 
       - name: Ruff lint check
-        run: ruff check app tests alembic/versions/20261217_0012_phase10_autonomous_decision_agents.py alembic/versions/20261219_0013_phase11_performance_indexes.py
+        run: ruff check app tests alembic/versions/20261217_0012_phase10_autonomous_decision_agents.py alembic/versions/20261219_0013_phase11_performance_indexes.py alembic/versions/20261219_0014_phase12_enterprise_sso_sessions_governance.py
 
       - name: Dependency consistency check
         run: pip check
@@ -149,18 +149,51 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate development and production Compose specs
+      - name: Validate development, production and monitoring Compose specs
         env:
           POSTGRES_PASSWORD: ci-validation-only-pg-password
           JWT_SECRET_KEY: ci-validation-only-jwt-secret-key-32-chars-minimum
           CONNECTOR_SECRET_ENCRYPTION_KEY: ci-validation-only-fernet-key-32-chars-minimum
           CORS_ORIGINS: https://app.competex.example.com
+          GF_ADMIN_PASSWORD: ci-validation-only-grafana-password
         run: |
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.prod.yml config -q
+          docker compose -f docker-compose.monitoring.yml config -q
 
       - name: Validate backend production image build
         run: docker build --target production -t competex-backend:ci -f backend/Dockerfile backend
 
       - name: Validate frontend production image build
         run: docker build -t competex-frontend:ci -f frontend/Dockerfile.prod .
+
+      - name: Scan backend image for HIGH/CRITICAL vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: competex-backend:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan frontend image for HIGH/CRITICAL vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: competex-frontend:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Validate Terraform formatting & module syntax (backend=false)
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Run terraform fmt & validate across environments
+        run: |
+          terraform fmt -check -recursive infrastructure/cloud/terraform
+          terraform -chdir=infrastructure/cloud/terraform/bootstrap init -backend=false
+          terraform -chdir=infrastructure/cloud/terraform/bootstrap validate
+          terraform -chdir=infrastructure/cloud/terraform/environments/staging init -backend=false
+          terraform -chdir=infrastructure/cloud/terraform/environments/staging validate
+          terraform -chdir=infrastructure/cloud/terraform/environments/production init -backend=false
+          terraform -chdir=infrastructure/cloud/terraform/environments/production validate

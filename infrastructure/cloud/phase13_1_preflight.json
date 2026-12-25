@@ -1,0 +1,40 @@
+{
+  "phase": "13.1",
+  "generated_at": "2026-12-19T10:15:00+05:30",
+  "repository": "C:\\Users\\sugud\\OneDrive\\Documents\\CompeteX",
+  "git_branch": "main",
+  "alembic_head": "20261219_0014",
+  "prerequisites": [
+    { "id": "docker", "category": "tooling", "name": "Docker Engine", "status": "READY", "detail": "29.9.3" },
+    { "id": "docker_compose", "category": "tooling", "name": "Docker Compose", "status": "READY", "detail": "v5.7.1" },
+    { "id": "python_venv", "category": "tooling", "name": "Backend Python venv", "status": "READY", "detail": "3.12.10 (note: system python is 3.15.2)" },
+    { "id": "node_npm", "category": "tooling", "name": "Node.js / npm", "status": "READY", "detail": "node v24.22.3 / npm 11.19.1" },
+    { "id": "git", "category": "tooling", "name": "Git", "status": "READY", "detail": "main tracking origin" },
+    { "id": "local_compose_stack", "category": "runtime", "name": "Local dev containers (postgres/redis/backend/frontend)", "status": "READY", "detail": "All 4 Up (healthy)" },
+    { "id": "prod_backend_image", "category": "runtime", "name": "competex-backend production image", "status": "READY", "detail": "uid=1001, xmlsec1 1.2.41, boto3 1.45.5, sentry-sdk 2.78.0" },
+    { "id": "prod_frontend_image", "category": "runtime", "name": "competex-frontend production image", "status": "READY", "detail": "nginx-unprivileged 1.27, standalone lazy DNS, Google Fonts CSP" },
+    { "id": "aws_cli", "category": "cloud_tooling", "name": "AWS CLI v2", "status": "MISSING", "detail": "Not installed on PATH" },
+    { "id": "terraform_cli", "category": "cloud_tooling", "name": "Terraform >= 1.7 / OpenTofu", "status": "MISSING", "detail": "Not installed on PATH (runs inside GitHub Actions ci.yml)" },
+    { "id": "trivy_cli", "category": "cloud_tooling", "name": "Trivy container scanner (local)", "status": "MISSING", "detail": "Not installed on PATH (enforced inside GitHub Actions ci.yml/deploy.yml)" },
+    { "id": "gh_cli", "category": "cloud_tooling", "name": "GitHub CLI (gh)", "status": "MISSING", "detail": "Not installed on PATH" },
+    { "id": "host_xmlsec1", "category": "cloud_tooling", "name": "xmlsec1 (host OS)", "status": "MISSING", "detail": "Absent on Windows host; installed and verified (1.2.41) inside backend Docker image" },
+    { "id": "aws_credentials", "category": "credentials", "name": "AWS IAM / STS credentials", "status": "MISSING", "detail": "AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN, AWS_PROFILE unset; ~/.aws missing" },
+    { "id": "aws_region", "category": "credentials", "name": "AWS_REGION / AWS_DEFAULT_REGION", "status": "MISSING", "detail": "Unset (default template basis: us-east-1)" },
+    { "id": "staging_domain", "category": "dns_tls", "name": "Registered staging domain & Route 53 zone", "status": "MISSING", "detail": "STAGING_DOMAIN / TF_VAR_domain_name unset" },
+    { "id": "acm_certificate", "category": "dns_tls", "name": "Issued ACM TLS certificate ARN", "status": "MISSING", "detail": "ACM_CERTIFICATE_ARN / TF_VAR_acm_certificate_arn unset" },
+    { "id": "secrets_manager_arn", "category": "secrets", "name": "AWS Secrets Manager staging secret ARN", "status": "MISSING", "detail": "TF_VAR_secrets_arn unset" },
+    { "id": "github_oidc_vars", "category": "cicd", "name": "GitHub Environment staging/production OIDC vars", "status": "BLOCKED", "detail": "Cannot inspect or configure without GITHUB_TOKEN / gh CLI or AWS IAM role ARNs" },
+    { "id": "idp_tenant_creds", "category": "sso", "name": "Live Entra ID / Google Workspace / Okta test tenant", "status": "MISSING", "detail": "COMPETEX_ENTRA_CLIENT_ID, GOOGLE_OAUTH_CLIENT_ID, OKTA_CLIENT_ID all unset" },
+    { "id": "sentry_dsn", "category": "monitoring", "name": "Sentry DSN & Alertmanager paging destination", "status": "MISSING", "detail": "SENTRY_DSN unset; webhook URLs remain placeholders" },
+    { "id": "spend_authorization", "category": "governance", "name": "Explicit user authorization for billable AWS staging spend", "status": "BLOCKED", "detail": "Indicative staging estimate: ~$198.00/mo (+ one-time Route 53/domain fees if applicable)" },
+    { "id": "terraform_apply", "category": "deployment", "name": "Live staging terraform apply", "status": "BLOCKED", "detail": "Requires aws_cli, terraform_cli, aws_credentials, staging_domain, acm_certificate, secrets_manager_arn, spend_authorization" },
+    { "id": "live_staging_e2e", "category": "deployment", "name": "Live HTTPS staging E2E & load test", "status": "BLOCKED", "detail": "Requires deployed staging HTTPS endpoint" }
+  ],
+  "summary": {
+    "ready": 8,
+    "missing": 12,
+    "invalid": 0,
+    "blocked": 4,
+    "live_staging_unblocked": false
+  }
+}

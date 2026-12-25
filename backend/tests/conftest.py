@@ -29,8 +29,20 @@ os.environ.setdefault(
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 if "TEST_DATABASE_URL" in os.environ:
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+_dev_redis_url = os.environ.get("REDIS_URL", "")
 if "TEST_REDIS_URL" in os.environ:
-    os.environ["REDIS_URL"] = os.environ["TEST_REDIS_URL"]
+    _candidate_test_redis = os.environ["TEST_REDIS_URL"]
+else:
+    _candidate_test_redis = _dev_redis_url
+# Isolate pytest Redis queues/leases onto DB /15 when TEST_REDIS_URL shares dev DB /0
+# (prevents a running Docker dev backend worker from stealing test research/collection jobs).
+if (
+    _candidate_test_redis.endswith("/0")
+    and ("127.0.0.1" in _candidate_test_redis or "localhost" in _candidate_test_redis)
+    and _candidate_test_redis == _dev_redis_url
+):
+    _candidate_test_redis = _candidate_test_redis[:-2] + "/15"
+os.environ["REDIS_URL"] = _candidate_test_redis
 
 import app.models  # noqa: E402, F401
 from app.core.config import get_settings  # noqa: E402
@@ -63,7 +75,9 @@ async def db_session(prepare_test_database: None) -> AsyncIterator[AsyncSession]
     async with session_factory() as session:
         await session.execute(
             text(
-                "TRUNCATE TABLE autonomous_research_reports, research_approvals, "
+                "TRUNCATE TABLE enterprise_audit_events, organization_security_policies, "
+                "auth_sessions, user_external_identities, organization_sso_configs, "
+                "autonomous_research_reports, research_approvals, "
                 "research_recommendations, research_evidence_links, research_findings, "
                 "research_execution_plans, research_objectives, autonomous_research_projects, "
                 "simulation_comparison_items, simulation_comparisons, "

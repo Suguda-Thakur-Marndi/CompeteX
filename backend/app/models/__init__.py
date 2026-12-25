@@ -60,6 +60,13 @@ from app.models.connector import (
     ReviewObservation,
     SourcePolicy,
 )
+from app.models.enterprise import (
+    AuthSession,
+    EnterpriseAuditEvent,
+    OrganizationSecurityPolicy,
+    OrganizationSSOConfig,
+    UserExternalIdentity,
+)
 from app.models.exchange_rate import ExchangeRateObservation
 from app.models.forecasting import (
     AnomalyStatus,
@@ -143,6 +150,7 @@ __all__ = [
     "ApprovalStatus",
     "ApprovalType",
     "AssumptionSourceType",
+    "AuthSession",
     "AutonomousProjectStatus",
     "AutonomousRecommendationPriority",
     "AutonomousResearchProject",
@@ -163,6 +171,7 @@ __all__ = [
     "DataQualityStatus",
     "DetectedChange",
     "DiscoveredCompetitor",
+    "EnterpriseAuditEvent",
     "EvidenceClassification",
     "ExchangeRateObservation",
     "ExecutiveReport",
@@ -199,6 +208,8 @@ __all__ = [
     "Organization",
     "OrganizationMembership",
     "OrganizationRole",
+    "OrganizationSecurityPolicy",
+    "OrganizationSSOConfig",
     "PlanApprovalStatus",
     "PriceObservation",
     "PricingAnalyticsSnapshot",
@@ -246,4 +257,5 @@ __all__ = [
     "StrategicRecommendation",
     "StrategyPosture",
     "User",
+    "UserExternalIdentity",
 ]

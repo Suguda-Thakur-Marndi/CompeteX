@@ -1,0 +1,62 @@
+{
+  "phase": "13",
+  "generated_at": "2026-12-19T10:55:00+05:30",
+  "repository": "C:\\Users\\sugud\\OneDrive\\Documents\\CompeteX",
+  "git_branch": "main",
+  "alembic_head": "20261219_0014",
+  "tool_availability": {
+    "docker": { "status": "READY", "version": "29.9.3" },
+    "docker_compose": { "status": "READY", "version": "v5.7.1" },
+    "python_venv": { "status": "READY", "version": "3.12.10" },
+    "python_system": { "status": "READY", "version": "3.15.2" },
+    "node": { "status": "READY", "version": "v24.22.3" },
+    "npm": { "status": "READY", "version": "11.19.1" },
+    "git": { "status": "READY", "version": "installed" },
+    "playwright": { "status": "READY", "version": "1.66.0" },
+    "xmlsec1_in_docker": { "status": "READY", "version": "1.2.41 (openssl)" },
+    "aws_cli": { "status": "MISSING", "version": null },
+    "terraform": { "status": "MISSING", "version": null },
+    "tofu": { "status": "MISSING", "version": null },
+    "gh_cli": { "status": "MISSING", "version": null },
+    "trivy": { "status": "MISSING", "version": null },
+    "openssl_host": { "status": "MISSING", "version": null },
+    "xmlsec1_host": { "status": "MISSING", "version": null }
+  },
+  "cloud_readiness": {
+    "aws_authenticated": false,
+    "aws_account": null,
+    "aws_region": null,
+    "iam_permissions_verified": false,
+    "terraform_state_exists": false,
+    "domain_configured": false,
+    "acm_certificate_issued": false,
+    "secrets_manager_populated": false,
+    "idp_credentials_configured": false,
+    "github_environment_oidc_ready": false,
+    "sentry_dsn_configured": false,
+    "spend_authorized": false
+  },
+  "docker_status": {
+    "dev_stack_healthy": true,
+    "services": ["competex-postgres", "competex-redis", "competex-backend", "competex-frontend"],
+    "production_images": {
+      "competex-backend:p13-1": "2.5GB (non-root uid=1001, xmlsec1 1.2.41, boto3 1.45.5, sentry-sdk 2.78.0)",
+      "competex-frontend:p13-prod": "75.8MB (nginx-unprivileged 1.27-alpine, lazy DNS, Google Fonts CSP)"
+    }
+  },
+  "cost_estimates_usd_monthly": {
+    "staging": 198.0,
+    "production": 1082.0,
+    "region_basis": "us-east-1 on-demand indicative"
+  },
+  "overall_status": "BLOCKED",
+  "blockers": [
+    "AWS CLI v2 not installed and no AWS IAM/STS credentials configured",
+    "Terraform >= 1.7 CLI not installed locally (validated in GitHub Actions CI)",
+    "No explicit user authorization for billable staging spend (~$198/mo indicative)",
+    "No registered staging domain or issued ACM TLS certificate ARN",
+    "No AWS Secrets Manager ARNs or GitHub Environment OIDC variables configured",
+    "No live Microsoft Entra ID, Google Workspace, or Okta test tenant credentials",
+    "No live Sentry DSN or Alertmanager paging destination configured"
+  ]
+}

@@ -51,14 +51,19 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """Create an async engine and execute migrations synchronously inside greenlet."""
+    """Create an async engine with TLS connect_args and execute migrations safely."""
+    from app.database.session import build_asyncpg_connect_args, normalize_asyncpg_url
+
+    settings = get_settings()
+    clean_url, url_sslmode = normalize_asyncpg_url(settings.database_url)
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = get_database_url()
+    section["sqlalchemy.url"] = clean_url
 
     connectable = async_engine_from_config(
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=build_asyncpg_connect_args(settings, url_sslmode=url_sslmode),
     )
 
     async with connectable.connect() as connection:

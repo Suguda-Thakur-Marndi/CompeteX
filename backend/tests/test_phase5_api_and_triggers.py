@@ -293,6 +293,7 @@ async def test_phase5_api_isolation_rbac_pause_resume_and_secret_redaction(
         h_v = {"Authorization": f"Bearer {tok_v}"}
 
         # Unauthenticated rejected
+        client.cookies.clear()
         assert (await client.get("/api/v1/monitoring")).status_code == 401
         assert (await client.get("/api/v1/changes")).status_code == 401
         assert (await client.get("/api/v1/alerts")).status_code == 401

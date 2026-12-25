@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings, validate_runtime_configuration
+from app.core.error_tracking import init_error_tracking
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import (
     configure_logging,
@@ -19,7 +20,10 @@ from app.core.logging import (
     trace_id_ctx,
 )
 from app.core.observability import get_observability, parse_or_create_trace_context
+from app.core.secrets import audit_and_load_runtime_secrets
 from app.core.security_middleware import (
+    CSRFProtectionMiddleware,
+    HttpsRedirectMiddleware,
     RateLimitMiddleware,
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
@@ -41,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         cfg_warnings = validate_runtime_configuration(settings)
         for warning in cfg_warnings:
             logger.warning("Startup configuration advisory: %s", warning)
+        audit_and_load_runtime_secrets(settings)
     logger.info("Starting %s (%s)", settings.app_name, settings.environment)
     job_manager = get_job_manager() if settings.job_worker_enabled else None
     research_manager = get_research_manager() if settings.agent_worker_enabled else None
@@ -82,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = runtime_settings
+    init_error_tracking(runtime_settings)
     obs = get_observability()
     register_security_metric_callback(obs.record_security_event)
 
@@ -96,6 +102,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=runtime_settings,
     )
     app.add_middleware(
+        CSRFProtectionMiddleware,
+        settings=runtime_settings,
+    )
+    app.add_middleware(
+        HttpsRedirectMiddleware,
+        settings=runtime_settings,
+    )
+    app.add_middleware(
         CORSMiddleware,
         allow_origins=runtime_settings.cors_origins_list,
         allow_credentials=True,
@@ -104,10 +118,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Authorization",
             "Content-Type",
             "X-Request-ID",
+            "X-Trace-ID",
+            "traceparent",
+            "X-CSRF-Token",
             "Idempotency-Key",
             "Accept",
         ],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        expose_headers=["X-Request-ID", "X-Trace-ID", "Retry-After"],
     )
     app.add_middleware(
         SecurityHeadersMiddleware,

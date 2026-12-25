@@ -35,8 +35,12 @@ class Settings(BaseSettings):
     db_pool_recycle: int = 1800
     db_command_timeout_seconds: float = 30.0
     db_echo: bool = False
+    db_ssl_mode: Literal["disable", "prefer", "require", "verify-ca", "verify-full"] = "prefer"
+    db_ssl_ca_file: str | None = None
+    run_migrations_on_startup: bool = True
 
     redis_url: str
+    redis_ssl_ca_file: str | None = None
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Phase 11 Production Security, Rate Limiting & Operational Controls
@@ -49,7 +53,9 @@ class Settings(BaseSettings):
     max_request_body_bytes: int = 2_097_152
     security_headers_enabled: bool = True
     csp_policy: str = (
-        "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; img-src 'self' data: https:; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' data: https://fonts.gstatic.com; "
         "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
     )
     metrics_enabled: bool = True
@@ -63,8 +69,29 @@ class Settings(BaseSettings):
     research_lease_ttl_seconds: int = 600
     dlq_max_entries: int = 1000
     backup_encryption_key: str | None = None
+    backup_dir: str = "./backups"
     backup_retention_days: int = 14
+    backup_s3_bucket: str | None = None
+    backup_gcs_bucket: str | None = None
+    backup_offsite_region: str = "us-east-1"
+    tls_probe_status_file: str | None = None
     web_concurrency: int = 2
+
+    # Phase 12 Cloud TLS, Secrets, Sessions, CSRF, SSO & Error Tracking
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    cookie_domain: str | None = None
+    refresh_token_expire_days: int = 14
+    csrf_protection_enabled: bool = True
+    max_concurrent_sessions_per_user: int = 10
+    enforce_https_redirect: bool = False
+    secrets_provider: Literal["env", "aws_secrets_manager", "gcp_secret_manager"] = "env"
+    aws_secrets_manager_secret_id: str | None = None
+    gcp_secret_manager_project_id: str | None = None
+    sentry_dsn: str | None = None
+    sentry_traces_sample_rate: float = 0.1
+    sso_callback_base_url: str | None = None
+    sso_state_ttl_seconds: int = 600
 
     # DataImpulse proxy configuration (credentials loaded strictly from environment)
     dataimpulse_enabled: bool = False
@@ -237,6 +264,16 @@ class Settings(BaseSettings):
         "connector_secret_encryption_key",
         "metrics_bearer_token",
         "backup_encryption_key",
+        "backup_s3_bucket",
+        "backup_gcs_bucket",
+        "db_ssl_ca_file",
+        "redis_ssl_ca_file",
+        "tls_probe_status_file",
+        "cookie_domain",
+        "aws_secrets_manager_secret_id",
+        "gcp_secret_manager_project_id",
+        "sentry_dsn",
+        "sso_callback_base_url",
         "serpapi_api_key",
         "dataforseo_login",
         "dataforseo_password",
@@ -404,6 +441,12 @@ def validate_runtime_configuration(settings: Settings) -> list[str]:
                 errors.append("RATE_LIMIT_ENABLED must be true in production")
             if not settings.security_headers_enabled:
                 errors.append("SECURITY_HEADERS_ENABLED must be true in production")
+            if not settings.cookie_secure:
+                errors.append("COOKIE_SECURE must be true in production")
+            if not settings.csrf_protection_enabled:
+                errors.append("CSRF_PROTECTION_ENABLED must be true in production")
+            if any(origin.startswith("http://") for origin in origins):
+                errors.append("CORS_ORIGINS must use https:// in production")
             if not settings.connector_secret_encryption_key:
                 errors.append("CONNECTOR_SECRET_ENCRYPTION_KEY is required in production")
             elif (
@@ -413,12 +456,49 @@ def validate_runtime_configuration(settings: Settings) -> list[str]:
                     "CONNECTOR_SECRET_ENCRYPTION_KEY must be distinct from JWT_SECRET_KEY"
                 )
 
+    if settings.cookie_samesite == "none" and not settings.cookie_secure:
+        errors.append("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
+
     if not settings.resolved_gemini_api_key and not settings.resolved_openai_api_key:
         warnings.append("No live AI provider API key configured; agents will use safe fallback")
     if settings.smtp_enabled and not settings.smtp_configured:
         warnings.append("SMTP_ENABLED is true but SMTP host/from address are incomplete")
     if is_strict and not settings.backup_encryption_key:
         warnings.append("BACKUP_ENCRYPTION_KEY is unset; backups will rely on host disk security")
+    if settings.environment == "production" and not (
+        settings.backup_s3_bucket or settings.backup_gcs_bucket
+    ):
+        warnings.append(
+            "No off-site backup bucket configured (BACKUP_S3_BUCKET / BACKUP_GCS_BUCKET)"
+        )
+    if settings.environment == "production" and not settings.sentry_dsn:
+        warnings.append("SENTRY_DSN is unset; external error tracking is disabled")
+    if settings.environment == "production" and settings.db_ssl_mode == "disable":
+        warnings.append("DB_SSL_MODE is 'disable' in production; use 'require' or 'verify-full'")
+    if settings.environment == "production" and settings.redis_url.lower().startswith("redis://"):
+        warnings.append("REDIS_URL uses plaintext redis:// in production; prefer rediss:// TLS")
+    if is_strict:
+        sso_cb = (settings.sso_callback_base_url or "").strip().lower()
+        if (
+            not sso_cb
+            or not sso_cb.startswith("https://")
+            or "localhost" in sso_cb
+            or "127.0.0.1" in sso_cb
+        ):
+            warnings.append(
+                "SSO_CALLBACK_BASE_URL must use a non-localhost https:// URL in staging/production"
+            )
+    if settings.environment == "staging":
+        if not settings.cookie_secure:
+            warnings.append(
+                "COOKIE_SECURE is false in staging; enable HTTPS and COOKIE_SECURE=true"
+            )
+        if settings.db_ssl_mode == "disable":
+            warnings.append(
+                "DB_SSL_MODE is 'disable' in staging; prefer 'require' or 'verify-full'"
+            )
+        if settings.redis_url.lower().startswith("redis://"):
+            warnings.append("REDIS_URL uses plaintext redis:// in staging; prefer rediss:// TLS")
 
     if errors:
         raise ValueError("; ".join(errors))

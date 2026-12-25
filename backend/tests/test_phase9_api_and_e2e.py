@@ -394,6 +394,7 @@ async def test_phase9_full_e2e_cutoff_leakage_anomalies_fx_and_security(
     await db_session.commit()
 
     # 1. Unauthenticated access rejected (401)
+    client.cookies.clear()
     assert (await client.get("/api/v1/forecasting/overview")).status_code == 401
 
     # 2. VIEWER write protection (403 on POST/PATCH)

@@ -1,0 +1,3 @@
+# Automated encrypted PostgreSQL backup schedule (Linux host cron)
+# Daily full encrypted dump at 02:15 UTC + retention prune + off-site ship
+15 2 * * * competex BACKUP_ENCRYPTION_KEY="$(cat /run/secrets/backup_key)" sh /opt/competex/infrastructure/backup/backup_and_ship.sh >> /var/log/competex-backup.log 2>&1

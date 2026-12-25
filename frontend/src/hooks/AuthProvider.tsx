@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { authStorage, setUnauthorizedHandler } from '@/services/apiClient'
@@ -27,8 +27,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [activeOrganizationId, setActiveOrgState] = useState<string | null>(() =>
     authStorage.getActiveOrganizationId(),
   )
-  const [isLoading, setIsLoading] = useState<boolean>(() => Boolean(authStorage.getToken()))
+  const [isLoading, setIsLoading] = useState<boolean>(true)
   const [sessionExpiredReason, setSessionExpiredReason] = useState<string | null>(null)
+  const hadAuthenticatedRef = useRef(false)
 
   const clearSessionState = useCallback(() => {
     authStorage.clearToken()
@@ -40,16 +41,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient])
 
   const handleSessionExpired = useCallback(() => {
+    const showExpiredBanner = hadAuthenticatedRef.current
+    hadAuthenticatedRef.current = false
     clearSessionState()
-    setSessionExpiredReason('Your session has expired. Please sign in again to continue.')
+    if (showExpiredBanner) {
+      setSessionExpiredReason('Your session has expired. Please sign in again to continue.')
+    }
   }, [clearSessionState])
 
   const clearSession = useCallback(() => {
-    const token = authStorage.getToken()
-    if (token) {
-      void authService.logout().catch(() => {
-        // Ignore network errors while logging out locally
-      })
+    hadAuthenticatedRef.current = false
+    void authService.logout().catch(() => {
+      // Ignore network errors while clearing local session state
+    })
+    setSessionExpiredReason(null)
+    clearSessionState()
+  }, [clearSessionState])
+
+  const logoutAll = useCallback(async () => {
+    hadAuthenticatedRef.current = false
+    try {
+      await authService.logoutAll()
+    } catch {
+      // Always clear local UI state even if request fails
     }
     setSessionExpiredReason(null)
     clearSessionState()
@@ -60,10 +74,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const applyAuthenticatedState = useCallback(
-    (nextUser: User, nextOrgs: OrganizationSummary[], token?: string) => {
-      if (token) {
-        authStorage.setToken(token)
-      }
+    (nextUser: User, nextOrgs: OrganizationSummary[]) => {
+      // Actively clear any legacy localStorage JWT tokens during migration to HttpOnly cookies
+      authStorage.clearToken()
+      hadAuthenticatedRef.current = true
       setSessionExpiredReason(null)
       setUser(nextUser)
       setOrganizations(nextOrgs)
@@ -79,11 +93,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshSession = useCallback(async () => {
-    const token = authStorage.getToken()
-    if (!token) {
-      setIsLoading(false)
-      return
-    }
     try {
       const response = await authService.getCurrentUser()
       applyAuthenticatedState(response.user, response.organizations)
@@ -100,11 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [handleSessionExpired])
 
   useEffect(() => {
-    const token = authStorage.getToken()
-    if (!token) {
-      return
-    }
     let cancelled = false
+    authStorage.clearToken()
     authService
       .getCurrentUser()
       .then((response) => {
@@ -114,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!cancelled) {
-          handleSessionExpired()
+          clearSessionState()
         }
       })
       .finally(() => {
@@ -125,12 +131,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [applyAuthenticatedState, handleSessionExpired])
+  }, [applyAuthenticatedState, clearSessionState])
 
   const login = useCallback(
     async (payload: LoginPayload) => {
       const response = await authService.login(payload)
-      applyAuthenticatedState(response.user, response.organizations, response.access_token)
+      applyAuthenticatedState(response.user, response.organizations)
     },
     [applyAuthenticatedState],
   )
@@ -138,15 +144,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload) => {
       const response = await authService.register(payload)
-      applyAuthenticatedState(response.user, response.organizations, response.access_token)
+      applyAuthenticatedState(response.user, response.organizations)
     },
     [applyAuthenticatedState],
   )
 
-  const setActiveOrganizationId = useCallback((organizationId: string) => {
-    setActiveOrgState(organizationId)
-    authStorage.setActiveOrganizationId(organizationId)
-  }, [])
+  const setActiveOrganizationId = useCallback(
+    (organizationId: string) => {
+      if (organizationId !== activeOrganizationId) {
+        // Prevent cross-organization React Query cache bleed across detail views
+        queryClient.clear()
+      }
+      setActiveOrgState(organizationId)
+      authStorage.setActiveOrganizationId(organizationId)
+    },
+    [activeOrganizationId, queryClient],
+  )
 
   const activeOrganization = useMemo(
     () => organizations.find((org) => org.id === activeOrganizationId) ?? null,
@@ -167,6 +180,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout: clearSession,
+      logoutAll,
       refreshSession,
     }),
     [
@@ -181,6 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       clearSession,
+      logoutAll,
       refreshSession,
     ],
   )

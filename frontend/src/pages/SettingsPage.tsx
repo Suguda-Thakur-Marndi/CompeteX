@@ -26,6 +26,11 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuth } from '@/hooks/useAuth'
+import {
+  ActiveSessionsPanel,
+  EnterpriseSsoPanel,
+  GovernancePolicyAuditPanel,
+} from '@/modules/enterprise/EnterpriseSettingsTabs'
 import { useProxyHealth } from '@/hooks/useCollections'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
 import {
@@ -116,6 +121,9 @@ export function SettingsPage() {
           <TabsTrigger value="profile">Account Profile</TabsTrigger>
           <TabsTrigger value="organization">Organization & Team</TabsTrigger>
           <TabsTrigger value="diagnostics">System Diagnostics</TabsTrigger>
+          <TabsTrigger value="sessions">Sessions</TabsTrigger>
+          <TabsTrigger value="sso">Enterprise SSO</TabsTrigger>
+          <TabsTrigger value="governance">Governance & Audit</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profile">
@@ -470,6 +478,28 @@ export function SettingsPage() {
               })()}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="sessions">
+          <ActiveSessionsPanel />
+        </TabsContent>
+
+        <TabsContent value="sso">
+          {activeOrganization && (
+            <EnterpriseSsoPanel
+              organizationId={activeOrganization.id}
+              canManage={canManageOrg}
+            />
+          )}
+        </TabsContent>
+
+        <TabsContent value="governance">
+          {activeOrganization && (
+            <GovernancePolicyAuditPanel
+              organizationId={activeOrganization.id}
+              canManage={canManageOrg}
+            />
+          )}
         </TabsContent>
       </Tabs>
     </div>

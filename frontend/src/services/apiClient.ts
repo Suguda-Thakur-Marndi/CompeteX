@@ -4,24 +4,48 @@ import type { ApiErrorPayload } from '@/types/api'
 const API_BASE_URL = getApiBaseUrl()
 const DEFAULT_TIMEOUT_MS = 30_000
 
-const TOKEN_STORAGE_KEY = 'competex_access_token'
+const LEGACY_TOKEN_STORAGE_KEY = 'competex_access_token'
 const ORG_STORAGE_KEY = 'competex_active_organization_id'
+const CSRF_COOKIE_NAME = 'competex_csrf_token'
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 let unauthorizedHandler: (() => void) | null = null
+let refreshInFlight: Promise<boolean> | null = null
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler
 }
 
+export function readCsrfCookie(): string | null {
+  if (typeof document === 'undefined' || !document.cookie) {
+    return null
+  }
+  const parts = document.cookie.split(';')
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=')
+    if (eqIdx === -1) continue
+    const key = part.slice(0, eqIdx).trim()
+    if (key === CSRF_COOKIE_NAME) {
+      return decodeURIComponent(part.slice(eqIdx + 1).trim())
+    }
+  }
+  return null
+}
+
+/**
+ * Browser authentication migrated strictly to HttpOnly server-managed cookies.
+ * Legacy localStorage JWT keys are actively purged and never written.
+ */
 export const authStorage = {
   getToken(): string | null {
-    return localStorage.getItem(TOKEN_STORAGE_KEY)
+    return null
   },
-  setToken(token: string): void {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
+  setToken(_token: string): void {
+    void _token
+    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY)
   },
   clearToken(): void {
-    localStorage.removeItem(TOKEN_STORAGE_KEY)
+    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY)
   },
   getActiveOrganizationId(): string | null {
     return localStorage.getItem(ORG_STORAGE_KEY)
@@ -103,10 +127,37 @@ function generateRequestId(): string {
   return `req_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`
 }
 
+async function attemptCookieRefresh(): Promise<boolean> {
+  if (refreshInFlight) {
+    return refreshInFlight
+  }
+  refreshInFlight = (async () => {
+    try {
+      const headers = new Headers({ 'X-Request-ID': generateRequestId() })
+      const csrf = readCsrfCookie()
+      if (csrf) {
+        headers.set('X-CSRF-Token', csrf)
+      }
+      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+      })
+      return res.ok
+    } catch {
+      return false
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
 interface RequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown
   skipAuth?: boolean
   timeoutMs?: number
+  _retriedRefresh?: boolean
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -116,9 +167,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     headers: customHeaders,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     signal: callerSignal,
+    _retriedRefresh = false,
     ...rest
   } = options
   const headers = new Headers(customHeaders)
+  const method = (rest.method ?? 'GET').toUpperCase()
 
   if (body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -126,11 +179,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!headers.has('X-Request-ID')) {
     headers.set('X-Request-ID', generateRequestId())
   }
-
-  if (!skipAuth) {
-    const token = authStorage.getToken()
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`)
+  if (MUTATING_METHODS.has(method)) {
+    const csrf = readCsrfCookie()
+    if (csrf && !headers.has('X-CSRF-Token')) {
+      headers.set('X-CSRF-Token', csrf)
     }
   }
 
@@ -158,6 +210,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
       ...rest,
+      method,
+      credentials: 'include',
       headers,
       signal: controller.signal,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -189,12 +243,28 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     return undefined as T
   }
 
+  // Transparent single-flight refresh on 401 when using HttpOnly cookie session
+  if (
+    response.status === 401 &&
+    !skipAuth &&
+    !_retriedRefresh &&
+    !normalizedPath.startsWith('/auth/refresh') &&
+    !normalizedPath.startsWith('/auth/login') &&
+    !normalizedPath.startsWith('/auth/register')
+  ) {
+    const refreshed = await attemptCookieRefresh()
+    if (refreshed) {
+      return apiRequest<T>(path, { ...options, _retriedRefresh: true })
+    }
+    unauthorizedHandler?.()
+  }
+
   const contentType = response.headers.get('content-type') || ''
   const isJson = contentType.includes('application/json')
   const payload = isJson ? ((await response.json()) as unknown) : null
 
   if (!response.ok) {
-    if (response.status === 401 && !skipAuth) {
+    if (response.status === 401 && !skipAuth && _retriedRefresh) {
       unauthorizedHandler?.()
     }
     const errBody =

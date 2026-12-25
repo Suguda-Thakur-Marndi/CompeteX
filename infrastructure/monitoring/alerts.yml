@@ -95,3 +95,57 @@ groups:
         annotations:
           summary: "Elevated authentication failures, lockouts, or rate-limit rejections"
           description: "Possible brute-force or abusive client traffic detected. Review request IDs and source metrics."
+
+      - alert: CompeteXSessionCsrfOrReuseAlert
+        expr: sum(increase(competex_security_events_total{kind=~"csrf_rejected|csrf_origin_rejected"}[5m])) > 5
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Repeated CSRF validation rejections detected"
+          description: "Investigate cross-site request attempts and cookie/origin misconfigurations immediately."
+
+      - alert: CompeteXBackupFailure
+        expr: (time() - competex_last_backup_success_timestamp_seconds) > 93600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful encrypted PostgreSQL backup in over 26 hours"
+          description: "Verify backup cron/task execution, encryption key availability, and off-site S3/GCS bucket permissions."
+
+      - alert: CompeteXApplicationDown
+        expr: up{job="competex-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "CompeteX AI API target is down"
+          description: "Prometheus cannot scrape competex-api for over 1 minute. Check ECS/container health and ALB targets."
+
+      - alert: CompeteXDbPoolExhaustion
+        expr: (competex_db_pool_checked_out / clamp_min(competex_db_pool_size, 1)) > 0.85
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL connection pool utilization exceeds 85%"
+          description: "Consider introducing PgBouncer/RDS Proxy or increasing task count / pool budget."
+
+      - alert: CompeteXCertificateExpiringSoon
+        expr: competex_tls_cert_expiry_days < 30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTPS TLS certificate expires in under 30 days"
+          description: "Verify ACM automatic DNS validation renewal or rotate Nginx TLS certificate immediately."
+
+      - alert: CompeteXSuspiciousSsoActivity
+        expr: sum(increase(competex_security_events_total{kind=~"sso_login_failed|saml_replay_rejected|saml_xxe_rejected|saml_signature_invalid"}[10m])) > 5
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Suspicious Enterprise SSO / SAML security events detected"
+          description: "Review enterprise_audit_events for invalid signatures, replayed assertions, XXE attempts, or domain violations."

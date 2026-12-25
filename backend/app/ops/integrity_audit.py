@@ -39,6 +39,11 @@ AUDIT_TABLES: tuple[str, ...] = (
     "research_findings",
     "research_evidence_links",
     "research_approvals",
+    "organization_sso_configs",
+    "user_external_identities",
+    "auth_sessions",
+    "organization_security_policies",
+    "enterprise_audit_events",
 )
 
 

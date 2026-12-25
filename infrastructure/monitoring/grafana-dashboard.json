@@ -71,6 +71,25 @@
       "title": "Security Events (Rate Limit / Auth / Payload)",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
       "targets": [{ "expr": "sum(rate(competex_security_events_total[5m])) by (kind)", "legendFormat": "{{kind}}" }]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Backup Age (hours) & TLS Cert Expiry (days)",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 22 },
+      "targets": [
+        { "expr": "(time() - competex_last_backup_success_timestamp_seconds) / 3600", "legendFormat": "Backup Age (h)" },
+        { "expr": "competex_tls_cert_expiry_days", "legendFormat": "TLS Cert Expiry (d)" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "SSO / CSRF / SAML Replay Security Events",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 22 },
+      "targets": [
+        { "expr": "sum(increase(competex_security_events_total{kind=~\"csrf_rejected|csrf_origin_rejected|sso_login_failed|saml_replay_rejected|saml_xxe_rejected|saml_signature_invalid\"}[5m])) by (kind)", "legendFormat": "{{kind}}" }
+      ]
     }
   ]
 }

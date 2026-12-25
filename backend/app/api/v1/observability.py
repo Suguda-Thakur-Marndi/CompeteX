@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.observability import get_observability
+from app.core.secrets import get_secret_provider_status
 from app.database.session import get_db_pool_metrics, get_redis_client, get_session_factory
 from app.jobs.manager import REDIS_JOB_QUEUE_KEY, get_job_manager
 from app.jobs.reliability import (
@@ -45,6 +46,72 @@ def _authorize_metrics_request(request: Request) -> None:
             code="FORBIDDEN",
             status_code=403,
         )
+
+
+def _collect_backup_and_tls_status(
+    settings: Any,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, float | int]]:
+    """Read optional backup status / manifest & TLS probe JSON safely without blocking."""
+    import json
+    from pathlib import Path
+
+    backup_info: dict[str, Any] = {
+        "configured": bool(settings.backup_s3_bucket or settings.backup_gcs_bucket),
+        "last_success_timestamp": None,
+        "size_bytes": None,
+    }
+    tls_info: dict[str, Any] = {
+        "status_file_configured": bool(settings.tls_probe_status_file),
+        "days_remaining": None,
+        "tls_version": None,
+    }
+    gauges: dict[str, float | int] = {}
+
+    b_dir = Path(getattr(settings, "backup_dir", "./backups") or "./backups")
+    if b_dir.exists():
+        status_file = b_dir / "latest_backup_status.json"
+        candidate_manifest: Path | None = None
+        if status_file.exists():
+            candidate_manifest = status_file
+        else:
+            manifests = sorted(
+                b_dir.glob("competex_backup_*.manifest.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            if manifests:
+                candidate_manifest = manifests[0]
+        if candidate_manifest is not None:
+            try:
+                data = json.loads(candidate_manifest.read_text(encoding="utf-8"))
+                created_raw = data.get("created_at") or data.get("shipped_at")
+                if isinstance(created_raw, str):
+                    ts = int(datetime.fromisoformat(created_raw.replace("Z", "+00:00")).timestamp())
+                    backup_info["last_success_timestamp"] = ts
+                    gauges["competex_last_backup_success_timestamp_seconds"] = ts
+                size_b = data.get("size_bytes")
+                if isinstance(size_b, (int, float)):
+                    backup_info["size_bytes"] = int(size_b)
+                    gauges["competex_last_backup_size_bytes"] = int(size_b)
+            except (OSError, ValueError, TypeError):
+                pass
+
+    tls_path_raw = getattr(settings, "tls_probe_status_file", None)
+    if tls_path_raw:
+        tp = Path(tls_path_raw)
+        if tp.exists():
+            try:
+                tdata = json.loads(tp.read_text(encoding="utf-8"))
+                tls_block = tdata.get("tls") or {}
+                days = tls_block.get("days_remaining")
+                if isinstance(days, (int, float)):
+                    tls_info["days_remaining"] = float(days)
+                    tls_info["tls_version"] = tls_block.get("tls_version")
+                    gauges["competex_tls_cert_expiry_days"] = round(float(days), 2)
+            except (OSError, ValueError, TypeError):
+                pass
+
+    return backup_info, tls_info, gauges
 
 
 async def _collect_dependency_gauges() -> tuple[dict[str, Any], dict[str, float | int]]:
@@ -155,6 +222,9 @@ async def _collect_dependency_gauges() -> tuple[dict[str, Any], dict[str, float 
         "openai_model": settings.openai_default_model,
     }
 
+    backup_info, tls_info, extra_ops_gauges = _collect_backup_and_tls_status(settings)
+    gauges.update(extra_ops_gauges)
+
     overall = (
         "healthy"
         if db_info["status"] == "healthy" and redis_info["status"] == "healthy"
@@ -169,6 +239,9 @@ async def _collect_dependency_gauges() -> tuple[dict[str, Any], dict[str, float 
         "database": db_info,
         "redis": redis_info,
         "queues": queue_info,
+        "secrets": get_secret_provider_status(settings),
+        "backups": backup_info,
+        "tls": tls_info,
         "ai_provider_config": ai_config,
         "telemetry": get_observability().snapshot(),
     }

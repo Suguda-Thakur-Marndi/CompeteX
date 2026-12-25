@@ -21,6 +21,7 @@ def test_validate_runtime_configuration_rejects_unsafe_production_defaults() -> 
         database_url="postgresql+asyncpg://prod_u:strong_db_pass@pg.internal:5432/competex",
         redis_url="redis://redis.internal:6379/0",
         cors_origins="https://app.competex.example.com",
+        cookie_secure=True,
         gemini_api_key=None,
         google_api_key=None,
         openai_api_key=None,
@@ -76,7 +77,8 @@ def test_production_docker_and_env_templates_present_and_hardened() -> None:
     assert "X-Frame-Options" in nginx_conf
     assert "server_tokens off;" in nginx_conf
     assert "Content-Security-Policy" in nginx_conf
-    assert "proxy_pass http://backend:8000/api/" in nginx_conf
+    assert "set $api_upstream http://backend:8000;" in nginx_conf
+    assert "proxy_pass $api_upstream;" in nginx_conf
 
     frontend_dockerfile = (REPO_ROOT / "frontend" / "Dockerfile.prod").read_text(encoding="utf-8")
     assert "COPY frontend/package.json" in frontend_dockerfile

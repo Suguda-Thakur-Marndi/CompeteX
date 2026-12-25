@@ -47,5 +47,9 @@ def test_deploy_workflow_enforces_manual_production_approval_and_rollback() -> N
     assert data["jobs"]["deploy-staging"]["environment"]["name"] == "staging"
     assert "backup" in raw.lower()
     assert "rollback" in raw.lower()
-    assert "/api/v1/health/database" in raw
-    assert "/api/v1/health/redis" in raw
+    assert "infrastructure/cloud/tls_probe.py" in raw
+    probe_raw = (REPO_ROOT / "infrastructure" / "cloud" / "tls_probe.py").read_text(
+        encoding="utf-8"
+    )
+    assert "/api/v1/health/database" in probe_raw
+    assert "/api/v1/health/redis" in probe_raw

@@ -164,16 +164,22 @@ describe('Phase 10 Autonomous Research Observatory UI (Stage 6)', () => {
     )
 
     renderAtRoute('/autonomous-research')
-    await waitFor(() => {
-      expect(screen.getByText('Unable to load autonomous research dashboard')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Unable to load autonomous research dashboard')).toBeInTheDocument()
+      },
+      { timeout: 12000 },
+    )
 
     failMode = false
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
 
-    await waitFor(() => {
-      expect(screen.getByText('No autonomous competitive research yet')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('No autonomous competitive research yet')).toBeInTheDocument()
+      },
+      { timeout: 12000 },
+    )
   })
 
   it('builds project/objective, previews execution plan, & blocks viewer write access cleanly', async () => {

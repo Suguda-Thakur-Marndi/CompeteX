@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
@@ -37,6 +38,7 @@ import {
 } from 'lucide-react'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NetworkStatusBanner } from '@/components/NetworkStatusBanner'
+import { LoadingState } from '@/components/StatePanels'
 import { useAuth } from '@/hooks/useAuth'
 import { useApiHealth, useDatabaseHealth, useRedisHealth } from '@/hooks/useHealth'
 import { cn } from '@/lib/utils'
@@ -147,6 +149,9 @@ function getRouteLabel(pathname: string): string {
   }
   if (pathname.startsWith('/autonomous-research/') && pathname !== '/autonomous-research/new' && pathname !== '/autonomous-research/projects' && pathname !== '/autonomous-research/approvals') {
     return 'Autonomous Execution Workspace'
+  }
+  if (pathname.startsWith('/connectors/')) {
+    return 'Connector Details'
   }
   if (pathname.startsWith('/monitoring/')) {
     return 'Monitoring Details'
@@ -355,7 +360,9 @@ export function AppLayout() {
           <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8" tabIndex={-1}>
             <div className="mx-auto max-w-7xl space-y-6">
               <ErrorBoundary scope="route" resetKey={location.pathname}>
-                <Outlet />
+                <Suspense fallback={<LoadingState label="Loading workspace module..." />}>
+                  <Outlet />
+                </Suspense>
               </ErrorBoundary>
             </div>
           </main>

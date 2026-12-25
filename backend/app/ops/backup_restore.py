@@ -342,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
     p_bak.add_argument("--database", default="competex")
     p_bak.add_argument("--user", default="competex_user")
     p_bak.add_argument("--docker-container", default=None)
+    p_bak.add_argument("--host", default="127.0.0.1")
+    p_bak.add_argument("--port", type=int, default=5432)
     p_bak.add_argument("--encryption-key", default=None)
 
     p_ver = sub.add_parser("verify")
@@ -364,11 +366,16 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.cmd == "backup":
+        import os
+
         res = create_postgres_backup(
             output_dir=Path(args.output_dir),
             database=args.database,
             user=args.user,
             docker_container=args.docker_container,
+            host=args.host,
+            port=args.port,
+            password=os.getenv("PGPASSWORD"),
             encryption_key=args.encryption_key,
         )
     elif args.cmd == "verify":

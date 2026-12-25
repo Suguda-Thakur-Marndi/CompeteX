@@ -73,7 +73,8 @@ async def test_register_login_and_protected_me_flow(client: AsyncClient) -> None
     assert login_response.status_code == 200
     access_token = login_response.json()["access_token"]
 
-    # Protected route rejects missing token
+    # Protected route rejects missing token and cookie
+    client.cookies.clear()
     unauth_me = await client.get("/api/v1/auth/me")
     assert unauth_me.status_code == 401
 

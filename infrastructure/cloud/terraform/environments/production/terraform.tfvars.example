@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (gitignored) — never commit real ARNs or secrets
+aws_region                  = "us-east-1"
+domain_name                 = "app.competex.example.com"
+acm_certificate_arn         = "arn:aws:acm:us-east-1:ACCOUNT_ID:certificate/REPLACE_ME"
+backend_image               = "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/competex-backend:PROD_TAG"
+frontend_image              = "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/competex-frontend:PROD_TAG"
+cors_origins                = "https://app.competex.example.com"
+secrets_arn                 = "arn:aws:secretsmanager:us-east-1:ACCOUNT_ID:secret:competex/prod-REPLACE"
+redis_auth_token_secret_arn = "arn:aws:secretsmanager:us-east-1:ACCOUNT_ID:secret:competex/prod-redis-REPLACE"

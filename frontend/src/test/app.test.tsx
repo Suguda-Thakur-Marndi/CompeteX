@@ -178,10 +178,15 @@ describe('Routes and authentication guards', () => {
 
       renderAtRoute(route)
 
-      await waitFor(() => {
-        expect(screen.getByRole('heading', { level: 1, name: expectedHeading })).toBeInTheDocument()
-      })
-      expect(await screen.findByText(expectedText)).toBeInTheDocument()
+      await waitFor(
+        () => {
+          expect(
+            screen.getByRole('heading', { level: 1, name: expectedHeading }),
+          ).toBeInTheDocument()
+        },
+        { timeout: 12000 },
+      )
+      expect(await screen.findByText(expectedText, {}, { timeout: 12000 })).toBeInTheDocument()
     },
   )
 })

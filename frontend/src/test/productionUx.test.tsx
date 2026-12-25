@@ -8,6 +8,7 @@ import { createQueryClient, shouldRetryQuery } from '@/lib/queryClient'
 import {
   ApiClientError,
   apiRequest,
+  authStorage,
   formatFriendlyApiError,
   setUnauthorizedHandler,
 } from '@/services/apiClient'
@@ -22,9 +23,10 @@ function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }) {
 afterEach(() => {
   vi.restoreAllMocks()
   setUnauthorizedHandler(null)
+  document.cookie = 'competex_csrf_token=; max-age=0; path=/'
 })
 
-describe('Phase 11 Stage 8 production UX resilience', () => {
+describe('Phase 11 & 12 production UX, HttpOnly cookies, CSRF & refresh', () => {
   it('validates frontend API base URL configuration safely', () => {
     expect(validateFrontendEnv('https://api.competex.example.com/api/v1/').apiBaseUrl).toBe(
       'https://api.competex.example.com/api/v1',
@@ -93,16 +95,57 @@ describe('Phase 11 Stage 8 production UX resilience', () => {
     expect(shouldRetryQuery(2, new ApiClientError('server', 503))).toBe(false)
   })
 
-  it('triggers unauthorized handler on 401 and converts fetch failure to friendly network error', async () => {
-    const unauthSpy = vi.fn()
-    setUnauthorizedHandler(unauthSpy)
+  it('never persists JWT in localStorage and sends credentials + X-CSRF-Token on mutations', async () => {
+    localStorage.setItem('competex_access_token', 'legacy-jwt')
+    authStorage.setToken('should-not-store')
+    expect(authStorage.getToken()).toBeNull()
+    expect(localStorage.getItem('competex_access_token')).toBeNull()
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Expired token' } }), {
-        status: 401,
+    document.cookie = 'competex_csrf_token=csrf_test_tok_123; path=/'
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     )
+    await apiRequest('/projects', { method: 'POST', body: { name: 'Demo' } })
+    const [, init] = fetchSpy.mock.calls[0]
+    expect(init?.credentials).toBe('include')
+    expect((init?.headers as Headers).get('X-CSRF-Token')).toBe('csrf_test_tok_123')
+  })
+
+  it('attempts cookie refresh on 401, retries once on success, and fires unauthorized on failure', async () => {
+    const unauthSpy = vi.fn()
+    setUnauthorizedHandler(unauthSpy)
+
+    // Case A: refresh succeeds -> original request retried transparently
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Expired token' } }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ user: { id: 'u1' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    const okRes = await apiRequest<{ user: { id: string } }>('/auth/me')
+    expect(okRes.user.id).toBe('u1')
+    expect(unauthSpy).not.toHaveBeenCalled()
+
+    // Case B: refresh fails -> unauthorized handler fired once
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'Expired token' } }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
     await expect(apiRequest('/auth/me')).rejects.toThrow(/Expired token/i)
     expect(unauthSpy).toHaveBeenCalledTimes(1)
 
