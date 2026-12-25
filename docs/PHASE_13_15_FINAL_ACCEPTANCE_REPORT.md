@@ -112,3 +112,9 @@ Supporting artifacts: [phase13_preflight.json](file:///c:/Users/sugud/OneDrive/D
 
 ## 8. Phase 13 Complete Audit Index (`01`–`19`)
 See [PHASE_13_COMPLETE_19_FINAL_ACCEPTANCE.md](file:///c:/Users/sugud/OneDrive/Documents/CompeteX/docs/PHASE_13_COMPLETE_19_FINAL_ACCEPTANCE.md) for the consolidated index of `PHASE_13_COMPLETE_01` through `PHASE_13_COMPLETE_19`.
+
+## 9. Phase 13 Final & Project Completion Index
+- [PHASE_13_FINAL_19_ACCEPTANCE.md](file:///c:/Users/sugud/OneDrive/Documents/CompeteX/docs/PHASE_13_FINAL_19_ACCEPTANCE.md) (`PHASE_13_FINAL_01`–`19`)
+- [FINAL_PROJECT_COMPLETION_MASTER_PLAN.md](file:///c:/Users/sugud/OneDrive/Documents/CompeteX/docs/FINAL_PROJECT_COMPLETION_MASTER_PLAN.md)
+- [FINAL_PROJECT_ACCEPTANCE_MATRIX.md](file:///c:/Users/sugud/OneDrive/Documents/CompeteX/docs/FINAL_PROJECT_ACCEPTANCE_MATRIX.md)
+- [FINAL_PROJECT_COMPLETION_REPORT.md](file:///c:/Users/sugud/OneDrive/Documents/CompeteX/docs/FINAL_PROJECT_COMPLETION_REPORT.md)
