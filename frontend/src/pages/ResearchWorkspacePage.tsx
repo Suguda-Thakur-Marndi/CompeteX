@@ -1,4 +1,5 @@
 import { PageHeader } from '@/components/PageHeader'
+import { ExternalIntelligencePanel } from '@/modules/research/ExternalIntelligencePanel'
 import { ResearchWorkspaceModule } from '@/modules/research/ResearchWorkspaceModule'
 
 export function ResearchWorkspacePage() {
@@ -9,6 +10,7 @@ export function ResearchWorkspacePage() {
         title="Research Workspace"
         description="Define and organize competitor intelligence projects scoped to your active organization and target markets."
       />
+      <ExternalIntelligencePanel />
       <ResearchWorkspaceModule />
     </div>
   )

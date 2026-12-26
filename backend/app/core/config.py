@@ -247,6 +247,39 @@ class Settings(BaseSettings):
     autonomous_approval_max_auto_tool_calls: int | None = None
     autonomous_approval_max_auto_cost_usd: float | None = None
 
+    # Five Core External Intelligence APIs (Gemini & SerpApi keys reused from above)
+    tavily_api_key: str | None = None
+    tavily_base_url: str = "https://api.tavily.com"
+    tavily_default_depth: Literal["basic", "advanced"] = "basic"
+    tavily_rate_limit_rpm: int = 30
+
+    firecrawl_api_key: str | None = None
+    firecrawl_base_url: str = "https://api.firecrawl.dev/v2"
+    firecrawl_max_depth: int = 2
+    firecrawl_max_pages: int = 5
+    firecrawl_max_content_bytes: int = 250_000
+    firecrawl_denied_domains: str = ""
+    firecrawl_allowed_domains: str = ""
+    firecrawl_respect_robots: bool = True
+    firecrawl_rate_limit_rpm: int = 20
+
+    serpapi_base_url: str = "https://serpapi.com"
+    serpapi_rate_limit_rpm: int = 30
+
+    newsapi_api_key: str | None = None
+    newsapi_base_url: str = "https://newsapi.org/v2"
+    newsapi_default_lookback_days: int = 30
+    newsapi_max_description_chars: int = 400
+    newsapi_rate_limit_rpm: int = 30
+
+    external_api_connect_timeout_seconds: float = 8.0
+    external_api_read_timeout_seconds: float = 20.0
+    external_api_max_retries: int = 2
+    external_api_circuit_failure_threshold: int = 4
+    external_api_circuit_recovery_seconds: float = 60.0
+    intelligence_provider_timeout_seconds: float = 35.0
+    intelligence_job_deadline_seconds: float = 150.0
+
     @field_validator(
         "llm_model",
         "gemini_api_key",
@@ -287,6 +320,9 @@ class Settings(BaseSettings):
         "yotpo_app_key",
         "yotpo_secret_key",
         "bazaarvoice_passkey",
+        "tavily_api_key",
+        "firecrawl_api_key",
+        "newsapi_api_key",
         mode="before",
     )
     @classmethod
@@ -369,6 +405,42 @@ class Settings(BaseSettings):
     def resolved_openai_api_key(self) -> str | None:
         raw = self.openai_api_key
         return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def resolved_tavily_api_key(self) -> str | None:
+        raw = self.tavily_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def resolved_firecrawl_api_key(self) -> str | None:
+        raw = self.firecrawl_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def resolved_serpapi_api_key(self) -> str | None:
+        raw = self.serpapi_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def resolved_newsapi_api_key(self) -> str | None:
+        raw = self.newsapi_api_key
+        return raw.strip() if raw and raw.strip() else None
+
+    @property
+    def firecrawl_denied_domains_list(self) -> list[str]:
+        return [
+            d.strip().lower().lstrip(".")
+            for d in self.firecrawl_denied_domains.split(",")
+            if d.strip()
+        ]
+
+    @property
+    def firecrawl_allowed_domains_list(self) -> list[str]:
+        return [
+            d.strip().lower().lstrip(".")
+            for d in self.firecrawl_allowed_domains.split(",")
+            if d.strip()
+        ]
 
     @property
     def postgres_sync_dsn(self) -> str:

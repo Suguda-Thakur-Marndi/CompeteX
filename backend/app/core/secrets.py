@@ -179,6 +179,10 @@ _RECOMMENDED_SECRET_KEYS: tuple[str, ...] = (
     "BACKUP_ENCRYPTION_KEY",
     "METRICS_BEARER_TOKEN",
     "GEMINI_API_KEY",
+    "TAVILY_API_KEY",
+    "FIRECRAWL_API_KEY",
+    "SERPAPI_API_KEY",
+    "NEWSAPI_API_KEY",
     "SENTRY_DSN",
 )
 
@@ -193,6 +197,10 @@ def validate_required_secrets(settings: Settings, provider: SecretProvider) -> d
         "BACKUP_ENCRYPTION_KEY": settings.backup_encryption_key,
         "METRICS_BEARER_TOKEN": settings.metrics_bearer_token,
         "GEMINI_API_KEY": settings.resolved_gemini_api_key,
+        "TAVILY_API_KEY": settings.resolved_tavily_api_key,
+        "FIRECRAWL_API_KEY": settings.resolved_firecrawl_api_key,
+        "SERPAPI_API_KEY": settings.resolved_serpapi_api_key,
+        "NEWSAPI_API_KEY": settings.resolved_newsapi_api_key,
         "SENTRY_DSN": settings.sentry_dsn,
     }
     missing_required: list[str] = []

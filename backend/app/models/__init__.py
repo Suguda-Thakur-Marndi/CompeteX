@@ -68,6 +68,11 @@ from app.models.enterprise import (
     UserExternalIdentity,
 )
 from app.models.exchange_rate import ExchangeRateObservation
+from app.models.external_intelligence import (
+    ExternalResearchJob,
+    ExternalResearchJobStatus,
+    ExternalResearchSource,
+)
 from app.models.forecasting import (
     AnomalyStatus,
     AnomalyType,
@@ -174,6 +179,9 @@ __all__ = [
     "EnterpriseAuditEvent",
     "EvidenceClassification",
     "ExchangeRateObservation",
+    "ExternalResearchJob",
+    "ExternalResearchJobStatus",
+    "ExternalResearchSource",
     "ExecutiveReport",
     "FeaturePresenceState",
     "FindingCategory",

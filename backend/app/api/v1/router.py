@@ -14,6 +14,7 @@ from app.api.v1 import (
     enterprise,
     forecasting,
     health,
+    intelligence_providers,
     markets,
     monitoring,
     notifications,
@@ -41,6 +42,7 @@ api_v1_router.include_router(collections.router)
 api_v1_router.include_router(products.router)
 api_v1_router.include_router(proxies.router)
 api_v1_router.include_router(agent_research.router)
+api_v1_router.include_router(intelligence_providers.router)
 api_v1_router.include_router(autonomous_research.router)
 api_v1_router.include_router(analytics.router)
 api_v1_router.include_router(monitoring.router)
