@@ -6,6 +6,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from redis.asyncio import Redis
+from redis.credentials import CredentialProvider
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -18,6 +19,54 @@ from app.core.config import Settings, get_settings
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 _redis_client: Redis | None = None
+
+
+def generate_elasticache_iam_auth_token(
+    *,
+    replication_group_id: str,
+    username: str,
+    region: str,
+) -> str:
+    """Generate a short-lived SigV4 ElastiCache IAM auth token (never logged or persisted)."""
+    from urllib.parse import urlencode
+
+    import botocore.auth  # type: ignore[import-not-found]
+    import botocore.awsrequest  # type: ignore[import-not-found]
+    import botocore.session  # type: ignore[import-not-found]
+
+    bc_session = botocore.session.get_session()
+    credentials = bc_session.get_credentials()
+    if credentials is None:
+        raise RuntimeError("No AWS IAM credentials available for ElastiCache IAM token signing")
+    frozen = credentials.get_frozen_credentials()
+    query = urlencode(
+        {
+            "Action": "connect",
+            "User": username,
+        }
+    )
+    url = f"http://{replication_group_id}/?{query}"
+    aws_req = botocore.awsrequest.AWSRequest(method="GET", url=url)
+    signer = botocore.auth.SigV4QueryAuth(frozen, "elasticache", region, expires=900)
+    signer.add_auth(aws_req)
+    return aws_req.url.removeprefix("http://")
+
+
+class ElastiCacheIamCredentialProvider(CredentialProvider):
+    """Dynamic redis-py CredentialProvider minting fresh SigV4 IAM auth tokens on connect."""
+
+    def __init__(self, *, replication_group_id: str, username: str, region: str) -> None:
+        self.replication_group_id = replication_group_id
+        self.username = username
+        self.region = region
+
+    def get_credentials(self) -> tuple[str, str]:
+        token = generate_elasticache_iam_auth_token(
+            replication_group_id=self.replication_group_id,
+            username=self.username,
+            region=self.region,
+        )
+        return self.username, token
 
 
 def normalize_asyncpg_url(database_url: str) -> tuple[str, str | None]:
@@ -77,6 +126,16 @@ def build_redis_connection_kwargs(settings: Settings) -> dict[str, Any]:
         kwargs["ssl_cert_reqs"] = "required"
         if settings.redis_ssl_ca_file:
             kwargs["ssl_ca_certs"] = settings.redis_ssl_ca_file
+    if (
+        settings.redis_auth_mode == "aws_iam"
+        and settings.redis_username
+        and settings.redis_iam_replication_group_id
+    ):
+        kwargs["credential_provider"] = ElastiCacheIamCredentialProvider(
+            replication_group_id=settings.redis_iam_replication_group_id,
+            username=settings.redis_username,
+            region=settings.backup_offsite_region,
+        )
     return kwargs
 
 

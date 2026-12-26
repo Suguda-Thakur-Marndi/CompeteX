@@ -41,6 +41,9 @@ class Settings(BaseSettings):
 
     redis_url: str
     redis_ssl_ca_file: str | None = None
+    redis_auth_mode: Literal["url", "aws_iam"] = "url"
+    redis_username: str | None = None
+    redis_iam_replication_group_id: str | None = None
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Phase 11 Production Security, Rate Limiting & Operational Controls
@@ -268,6 +271,8 @@ class Settings(BaseSettings):
         "backup_gcs_bucket",
         "db_ssl_ca_file",
         "redis_ssl_ca_file",
+        "redis_username",
+        "redis_iam_replication_group_id",
         "tls_probe_status_file",
         "cookie_domain",
         "aws_secrets_manager_secret_id",
@@ -458,6 +463,16 @@ def validate_runtime_configuration(settings: Settings) -> list[str]:
 
     if settings.cookie_samesite == "none" and not settings.cookie_secure:
         errors.append("COOKIE_SAMESITE=none requires COOKIE_SECURE=true")
+
+    if settings.redis_auth_mode == "aws_iam":
+        if not settings.redis_url.lower().startswith("rediss://"):
+            errors.append("REDIS_AUTH_MODE=aws_iam requires rediss:// TLS URL")
+        if not settings.redis_username or settings.redis_username.lower() == "default":
+            errors.append(
+                "REDIS_AUTH_MODE=aws_iam requires a non-default least-privilege REDIS_USERNAME"
+            )
+        if not settings.redis_iam_replication_group_id:
+            errors.append("REDIS_AUTH_MODE=aws_iam requires REDIS_IAM_REPLICATION_GROUP_ID")
 
     if not settings.resolved_gemini_api_key and not settings.resolved_openai_api_key:
         warnings.append("No live AI provider API key configured; agents will use safe fallback")

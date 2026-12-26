@@ -63,38 +63,80 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build & push immutable backend and frontend images to ECR
+      - name: Validate immutable image tag input (reject mutable tags)
         if: steps.cfg.outputs.configured == 'true'
         env:
-          BACKEND_URI: ${{ vars.STAGING_ECR_BACKEND_REPO }}:${{ inputs.image_tag }}
-          FRONTEND_URI: ${{ vars.STAGING_ECR_FRONTEND_REPO }}:${{ inputs.image_tag }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
+          case "$IMAGE_TAG" in
+            latest|main|develop|dev|staging|production|"")
+              echo "ERROR: mutable or empty image_tag '$IMAGE_TAG' is prohibited"
+              exit 1
+              ;;
+          esac
+          echo "$IMAGE_TAG" | grep -Eq '^[A-Za-z0-9._-]{4,128}$' || {
+            echo "ERROR: image_tag '$IMAGE_TAG' contains invalid characters"
+            exit 1
+          }
+
+      - name: Build, push & capture immutable ECR image digests
+        if: steps.cfg.outputs.configured == 'true'
+        id: images
+        env:
+          BACKEND_REPO: ${{ vars.STAGING_ECR_BACKEND_REPO }}
+          FRONTEND_REPO: ${{ vars.STAGING_ECR_FRONTEND_REPO }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          BACKEND_URI="${BACKEND_REPO}:${IMAGE_TAG}"
+          FRONTEND_URI="${FRONTEND_REPO}:${IMAGE_TAG}"
           docker build --target production -t "$BACKEND_URI" -f backend/Dockerfile backend
           docker build -t "$FRONTEND_URI" -f frontend/Dockerfile.prod --build-arg VITE_API_BASE_URL=/api/v1 .
           docker push "$BACKEND_URI"
           docker push "$FRONTEND_URI"
+          BACKEND_REPO_NAME="${BACKEND_REPO#*/}"
+          FRONTEND_REPO_NAME="${FRONTEND_REPO#*/}"
+          BACKEND_DIGEST="$(aws ecr describe-images --repository-name "$BACKEND_REPO_NAME" --image-ids imageTag="$IMAGE_TAG" --query 'imageDetails[0].imageDigest' --output text)"
+          FRONTEND_DIGEST="$(aws ecr describe-images --repository-name "$FRONTEND_REPO_NAME" --image-ids imageTag="$IMAGE_TAG" --query 'imageDetails[0].imageDigest' --output text)"
+          echo "$BACKEND_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "Invalid backend digest: $BACKEND_DIGEST"; exit 1; }
+          echo "$FRONTEND_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "Invalid frontend digest: $FRONTEND_DIGEST"; exit 1; }
+          echo "backend_digest_uri=${BACKEND_REPO}@${BACKEND_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "frontend_digest_uri=${FRONTEND_REPO}@${FRONTEND_DIGEST}" >> "$GITHUB_OUTPUT"
 
-      - name: Scan pushed ECR backend image with Trivy
+      - name: Scan pushed ECR backend image digest with Trivy
         if: steps.cfg.outputs.configured == 'true'
         uses: aquasecurity/trivy-action@0.28.0
         with:
-          image-ref: ${{ vars.STAGING_ECR_BACKEND_REPO }}:${{ inputs.image_tag }}
+          image-ref: ${{ steps.images.outputs.backend_digest_uri }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
 
-      - name: Run dedicated ECS one-off Alembic migration gate
+      - name: Scan pushed ECR frontend image digest with Trivy
+        if: steps.cfg.outputs.configured == 'true'
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ steps.images.outputs.frontend_digest_uri }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Register digest-pinned migrate task & run dedicated ECS Alembic migration gate
         if: steps.cfg.outputs.configured == 'true'
         env:
           ECS_CLUSTER: ${{ vars.STAGING_ECS_CLUSTER }}
           MIGRATE_FAMILY: ${{ vars.STAGING_MIGRATE_TASK_FAMILY }}
           PRIVATE_SUBNETS: ${{ vars.STAGING_PRIVATE_SUBNETS }}
           ECS_SG: ${{ vars.STAGING_ECS_SECURITY_GROUP }}
+          BACKEND_DIGEST_URI: ${{ steps.images.outputs.backend_digest_uri }}
         run: |
+          aws ecs describe-task-definition --task-definition "$MIGRATE_FAMILY" --query 'taskDefinition' \
+            | jq --arg IMG "$BACKEND_DIGEST_URI" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions[0].image = $IMG' \
+            > /tmp/next-migrate-td.json
+          NEW_MIGRATE="$(aws ecs register-task-definition --cli-input-json file:///tmp/next-migrate-td.json --query 'taskDefinition.taskDefinitionArn' --output text)"
           TASK_ARN="$(aws ecs run-task \
             --cluster "$ECS_CLUSTER" \
             --launch-type FARGATE \
-            --task-definition "$MIGRATE_FAMILY" \
+            --task-definition "$NEW_MIGRATE" \
             --network-configuration "awsvpcConfiguration={subnets=[$PRIVATE_SUBNETS],securityGroups=[$ECS_SG],assignPublicIp=DISABLED}" \
             --query 'tasks[0].taskArn' --output text)"
           aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$TASK_ARN"
@@ -102,7 +144,7 @@ jobs:
             --query 'tasks[0].containers[0].exitCode' --output text)"
           test "$EXIT_CODE" = "0" || { echo "Migration task failed with exit code $EXIT_CODE"; exit 1; }
 
-      - name: Snapshot previous task definitions, register immutable revisions & rollout ECS services
+      - name: Snapshot previous task definitions, register digest-pinned revisions & rollout ECS services
         if: steps.cfg.outputs.configured == 'true'
         id: rollout
         env:
@@ -110,8 +152,8 @@ jobs:
           API_SERVICE: ${{ vars.STAGING_API_SERVICE }}
           WORKER_SERVICE: ${{ vars.STAGING_WORKER_SERVICE }}
           FRONTEND_SERVICE: ${{ vars.STAGING_FRONTEND_SERVICE }}
-          BACKEND_URI: ${{ vars.STAGING_ECR_BACKEND_REPO }}:${{ inputs.image_tag }}
-          FRONTEND_URI: ${{ vars.STAGING_ECR_FRONTEND_REPO }}:${{ inputs.image_tag }}
+          BACKEND_URI: ${{ steps.images.outputs.backend_digest_uri }}
+          FRONTEND_URI: ${{ steps.images.outputs.frontend_digest_uri }}
         run: |
           PREV_API="$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$API_SERVICE" --query 'services[0].taskDefinition' --output text)"
           PREV_WORKER="$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$WORKER_SERVICE" --query 'services[0].taskDefinition' --output text)"

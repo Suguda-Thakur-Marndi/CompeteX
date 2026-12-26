@@ -3,6 +3,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { NetworkStatusBanner } from '@/components/NetworkStatusBanner'
+import {
+  buildScrubbedErrorPayload,
+  initFrontendErrorTracking,
+  scrubErrorText,
+  validateSentryDsn,
+} from '@/lib/errorTracking'
 import { validateFrontendEnv } from '@/lib/env'
 import { createQueryClient, shouldRetryQuery } from '@/lib/queryClient'
 import {
@@ -154,5 +160,27 @@ describe('Phase 11 & 12 production UX, HttpOnly cookies, CSRF & refresh', () => 
       status: 0,
       code: 'NETWORK_ERROR',
     })
+  })
+
+  it('validates optional VITE_SENTRY_DSN safely and scrubs sensitive error fields', () => {
+    expect(validateSentryDsn('').valid).toBe(false)
+    expect(validateSentryDsn('not-a-url').valid).toBe(false)
+    expect(validateSentryDsn('https://publickey@o1.ingest.sentry.io/42').valid).toBe(true)
+
+    const disabled = initFrontendErrorTracking({ dsn: '', environment: 'staging', release: 'r1' })
+    expect(disabled.configured).toBe(false)
+    expect(disabled.valid).toBe(false)
+
+    const scrubbed = scrubErrorText(
+      'Failed Bearer secret.jwt.tok for alice@example.com with api_key=abc123',
+    )
+    expect(scrubbed).not.toContain('secret.jwt.tok')
+    expect(scrubbed).not.toContain('alice@example.com')
+    expect(scrubbed).not.toContain('abc123')
+
+    const payload = buildScrubbedErrorPayload(new Error('Boom alice@example.com'), 'route')
+    expect(payload.environment).toBe('staging')
+    expect(payload.release).toBe('r1')
+    expect(payload.message).not.toContain('alice@example.com')
   })
 })

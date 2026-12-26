@@ -43,3 +43,11 @@ backend/storage/
 .DS_Store
 Thumbs.db
 *.log
+
+# Terraform local state, provider caches, plans & secret tfvars
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example

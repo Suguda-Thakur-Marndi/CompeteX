@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { reportFrontendError } from '@/lib/errorTracking'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 
@@ -30,7 +31,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error(`[ErrorBoundary:${this.props.scope ?? 'app'}]`, error, info.componentStack)
+    const scrubbed = reportFrontendError(error, this.props.scope ?? 'app')
+    if (import.meta.env.DEV && info.componentStack) {
+      console.error(`[ErrorBoundary:${scrubbed.scope}]`, scrubbed.message)
+    }
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {

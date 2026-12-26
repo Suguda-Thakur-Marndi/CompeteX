@@ -216,3 +216,25 @@ variable "budget_alert_email" {
     error_message = "budget_alert_email must be empty or a valid email address."
   }
 }
+
+variable "enable_redis_iam_rbac" {
+  type        = bool
+  default     = true
+  description = "Attach least-privilege ElastiCache Redis 7 IAM RBAC user group (zero passwords in Terraform state)."
+}
+
+variable "redis_app_username" {
+  type        = string
+  default     = "competex_app"
+  description = "Least-privilege Redis ACL username authenticated via AWS IAM."
+  validation {
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9_-]{2,39}$", var.redis_app_username)) && lower(var.redis_app_username) != "default"
+    error_message = "redis_app_username must be 3-40 chars, start with a letter, and must not be 'default'."
+  }
+}
+
+variable "enable_sentry_dsn_secret" {
+  type        = bool
+  default     = false
+  description = "When true, injects SENTRY_DSN from AWS Secrets Manager into API and Worker ECS task definitions."
+}

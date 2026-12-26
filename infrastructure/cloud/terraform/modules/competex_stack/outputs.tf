@@ -63,3 +63,11 @@ output "budget_configured" {
 output "budget_name" {
   value = length(aws_budgets_budget.monthly) > 0 ? aws_budgets_budget.monthly[0].name : ""
 }
+
+output "redis_user_group_id" {
+  value = length(aws_elasticache_user_group.redis) > 0 ? aws_elasticache_user_group.redis[0].id : ""
+}
+
+output "redis_app_username" {
+  value = var.enable_redis_iam_rbac ? var.redis_app_username : ""
+}

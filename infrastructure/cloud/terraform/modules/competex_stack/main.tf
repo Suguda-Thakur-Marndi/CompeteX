@@ -325,16 +325,51 @@ resource "aws_db_instance" "postgres" {
   tags                            = local.tags
 }
 
-# --- ElastiCache Redis 7 (TLS In-Transit + Encryption At-Rest + Snapshot) ---
+# --- ElastiCache Redis 7 (TLS In-Transit + Encryption At-Rest + IAM RBAC + Snapshot) ---
 resource "aws_elasticache_subnet_group" "redis" {
   name       = "${local.name_prefix}-redis-subnets"
   subnet_ids = aws_subnet.private[*].id
   tags       = local.tags
 }
 
+resource "aws_elasticache_user" "default_disabled" {
+  count         = var.enable_redis_iam_rbac ? 1 : 0
+  user_id       = "${local.name_prefix}-default"
+  user_name     = "default"
+  access_string = "off ~* -@all"
+  engine        = "REDIS"
+  authentication_mode {
+    type = "no-password-required"
+  }
+  tags = local.tags
+}
+
+resource "aws_elasticache_user" "app" {
+  count         = var.enable_redis_iam_rbac ? 1 : 0
+  user_id       = "${local.name_prefix}-app"
+  user_name     = var.redis_app_username
+  access_string = "on ~competex:* ~forecast:cancel:* &competex:research_events:* +@read +@write +@list +@sortedset +@string +@keyspace +@pubsub +@connection +ping +info +eval -@dangerous -flushall -flushdb -config -debug -shutdown -module -slaveof -replicaof -script"
+  engine        = "REDIS"
+  authentication_mode {
+    type = "iam"
+  }
+  tags = local.tags
+}
+
+resource "aws_elasticache_user_group" "redis" {
+  count         = var.enable_redis_iam_rbac ? 1 : 0
+  engine        = "REDIS"
+  user_group_id = "${local.name_prefix}-redis-users"
+  user_ids = [
+    aws_elasticache_user.default_disabled[0].user_id,
+    aws_elasticache_user.app[0].user_id,
+  ]
+  tags = local.tags
+}
+
 resource "aws_elasticache_replication_group" "redis" {
   replication_group_id       = "${local.name_prefix}-redis"
-  description                = "CompeteX ${var.environment} Redis 7 with TLS and persistence"
+  description                = "CompeteX ${var.environment} Redis 7 with TLS, IAM RBAC and persistence"
   engine                     = "redis"
   engine_version             = "7.1"
   node_type                  = var.redis_node_type
@@ -342,6 +377,7 @@ resource "aws_elasticache_replication_group" "redis" {
   port                       = 6379
   subnet_group_name          = aws_elasticache_subnet_group.redis.name
   security_group_ids         = [aws_security_group.redis.id]
+  user_group_ids             = var.enable_redis_iam_rbac ? [aws_elasticache_user_group.redis[0].id] : null
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
   automatic_failover_enabled = var.redis_num_cache_nodes > 1
@@ -518,23 +554,36 @@ resource "aws_iam_role_policy" "ecs_secrets_and_backups" {
   role = aws_iam_role.ecs_task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["secretsmanager:GetSecretValue"]
-        Resource = [var.secrets_arn, var.redis_auth_token_secret_arn]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
-        Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
-        Resource = [aws_kms_key.backups.arn]
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Effect   = "Allow"
+          Action   = ["secretsmanager:GetSecretValue"]
+          Resource = [var.secrets_arn, var.redis_auth_token_secret_arn]
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
+          Resource = [aws_s3_bucket.backups.arn, "${aws_s3_bucket.backups.arn}/*"]
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
+          Resource = [aws_kms_key.backups.arn]
+        }
+      ],
+      var.enable_redis_iam_rbac ? [
+        {
+          Sid    = "ElastiCacheIamConnectLeastPrivilege"
+          Effect = "Allow"
+          Action = ["elasticache:Connect"]
+          Resource = [
+            aws_elasticache_replication_group.redis.arn,
+            aws_elasticache_user.app[0].arn
+          ]
+        }
+      ] : []
+    )
   })
 }
 
@@ -545,44 +594,56 @@ resource "aws_ecs_task_definition" "api" {
   cpu                      = tostring(var.api_cpu)
   memory                   = tostring(var.api_memory)
   execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn          = aws_iam_role.ecs_task.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([{
-    name      = "api"
-    image     = var.backend_image
-    essential = true
+    name         = "api"
+    image        = var.backend_image
+    essential    = true
     portMappings = [{ containerPort = 8000, protocol = "tcp" }]
-    environment = [
-      { name = "ENVIRONMENT", value = var.environment },
-      { name = "WEB_CONCURRENCY", value = tostring(var.web_concurrency) },
-      { name = "CORS_ORIGINS", value = var.cors_origins },
-      { name = "COOKIE_SECURE", value = "true" },
-      { name = "COOKIE_SAMESITE", value = "lax" },
-      { name = "CSRF_PROTECTION_ENABLED", value = "true" },
-      { name = "ENFORCE_HTTPS_REDIRECT", value = "true" },
-      { name = "TRUSTED_PROXY_HOPS", value = "1" },
-      { name = "SECRETS_PROVIDER", value = "aws_secrets_manager" },
-      { name = "AWS_SECRETS_MANAGER_SECRET_ID", value = var.secrets_arn },
-      { name = "BACKUP_OFFSITE_REGION", value = var.aws_region },
-      { name = "SSO_CALLBACK_BASE_URL", value = "https://${var.domain_name}/api/v1" },
-      { name = "BACKUP_S3_BUCKET", value = aws_s3_bucket.backups.id },
-      { name = "JOB_WORKER_ENABLED", value = "false" },
-      { name = "AGENT_WORKER_ENABLED", value = "false" },
-      { name = "MONITORING_WORKER_ENABLED", value = "false" },
-      { name = "DB_ECHO", value = "false" },
-      { name = "DB_SSL_MODE", value = "require" },
-      { name = "RUN_MIGRATIONS_ON_STARTUP", value = "false" },
-      { name = "RATE_LIMIT_ENABLED", value = "true" },
-      { name = "SECURITY_HEADERS_ENABLED", value = "true" }
-    ]
-    secrets = [
-      { name = "JWT_SECRET_KEY", valueFrom = "${var.secrets_arn}:JWT_SECRET_KEY::" },
-      { name = "CONNECTOR_SECRET_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:CONNECTOR_SECRET_ENCRYPTION_KEY::" },
-      { name = "DATABASE_URL", valueFrom = "${var.secrets_arn}:DATABASE_URL::" },
-      { name = "REDIS_URL", valueFrom = "${var.secrets_arn}:REDIS_URL::" },
-      { name = "METRICS_BEARER_TOKEN", valueFrom = "${var.secrets_arn}:METRICS_BEARER_TOKEN::" },
-      { name = "BACKUP_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:BACKUP_ENCRYPTION_KEY::" }
-    ]
+    environment = concat(
+      [
+        { name = "ENVIRONMENT", value = var.environment },
+        { name = "WEB_CONCURRENCY", value = tostring(var.web_concurrency) },
+        { name = "CORS_ORIGINS", value = var.cors_origins },
+        { name = "COOKIE_SECURE", value = "true" },
+        { name = "COOKIE_SAMESITE", value = "lax" },
+        { name = "CSRF_PROTECTION_ENABLED", value = "true" },
+        { name = "ENFORCE_HTTPS_REDIRECT", value = "true" },
+        { name = "TRUSTED_PROXY_HOPS", value = "1" },
+        { name = "SECRETS_PROVIDER", value = "aws_secrets_manager" },
+        { name = "AWS_SECRETS_MANAGER_SECRET_ID", value = var.secrets_arn },
+        { name = "BACKUP_OFFSITE_REGION", value = var.aws_region },
+        { name = "SSO_CALLBACK_BASE_URL", value = "https://${var.domain_name}/api/v1" },
+        { name = "BACKUP_S3_BUCKET", value = aws_s3_bucket.backups.id },
+        { name = "JOB_WORKER_ENABLED", value = "false" },
+        { name = "AGENT_WORKER_ENABLED", value = "false" },
+        { name = "MONITORING_WORKER_ENABLED", value = "false" },
+        { name = "DB_ECHO", value = "false" },
+        { name = "DB_SSL_MODE", value = "require" },
+        { name = "RUN_MIGRATIONS_ON_STARTUP", value = "false" },
+        { name = "RATE_LIMIT_ENABLED", value = "true" },
+        { name = "SECURITY_HEADERS_ENABLED", value = "true" }
+      ],
+      var.enable_redis_iam_rbac ? [
+        { name = "REDIS_AUTH_MODE", value = "aws_iam" },
+        { name = "REDIS_USERNAME", value = var.redis_app_username },
+        { name = "REDIS_IAM_REPLICATION_GROUP_ID", value = aws_elasticache_replication_group.redis.id }
+      ] : []
+    )
+    secrets = concat(
+      [
+        { name = "JWT_SECRET_KEY", valueFrom = "${var.secrets_arn}:JWT_SECRET_KEY::" },
+        { name = "CONNECTOR_SECRET_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:CONNECTOR_SECRET_ENCRYPTION_KEY::" },
+        { name = "DATABASE_URL", valueFrom = "${var.secrets_arn}:DATABASE_URL::" },
+        { name = "REDIS_URL", valueFrom = "${var.secrets_arn}:REDIS_URL::" },
+        { name = "METRICS_BEARER_TOKEN", valueFrom = "${var.secrets_arn}:METRICS_BEARER_TOKEN::" },
+        { name = "BACKUP_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:BACKUP_ENCRYPTION_KEY::" }
+      ],
+      var.enable_sentry_dsn_secret ? [
+        { name = "SENTRY_DSN", valueFrom = "${var.secrets_arn}:${var.sentry_dsn_secret_key}::" }
+      ] : []
+    )
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -602,30 +663,45 @@ resource "aws_ecs_task_definition" "worker" {
   cpu                      = tostring(var.worker_cpu)
   memory                   = tostring(var.worker_memory)
   execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn          = aws_iam_role.ecs_task.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([{
     name      = "worker"
     image     = var.backend_image
     essential = true
     command   = ["python", "-m", "app.worker"]
-    environment = [
-      { name = "ENVIRONMENT", value = var.environment },
-      { name = "CORS_ORIGINS", value = var.cors_origins },
-      { name = "COOKIE_SECURE", value = "true" },
-      { name = "JOB_WORKER_ENABLED", value = "true" },
-      { name = "AGENT_WORKER_ENABLED", value = "true" },
-      { name = "MONITORING_WORKER_ENABLED", value = "true" },
-      { name = "DB_ECHO", value = "false" },
-      { name = "DB_SSL_MODE", value = "require" },
-      { name = "RUN_MIGRATIONS_ON_STARTUP", value = "false" }
-    ]
-    secrets = [
-      { name = "JWT_SECRET_KEY", valueFrom = "${var.secrets_arn}:JWT_SECRET_KEY::" },
-      { name = "CONNECTOR_SECRET_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:CONNECTOR_SECRET_ENCRYPTION_KEY::" },
-      { name = "DATABASE_URL", valueFrom = "${var.secrets_arn}:DATABASE_URL::" },
-      { name = "REDIS_URL", valueFrom = "${var.secrets_arn}:REDIS_URL::" }
-    ]
+    environment = concat(
+      [
+        { name = "ENVIRONMENT", value = var.environment },
+        { name = "CORS_ORIGINS", value = var.cors_origins },
+        { name = "COOKIE_SECURE", value = "true" },
+        { name = "SECRETS_PROVIDER", value = "aws_secrets_manager" },
+        { name = "AWS_SECRETS_MANAGER_SECRET_ID", value = var.secrets_arn },
+        { name = "BACKUP_OFFSITE_REGION", value = var.aws_region },
+        { name = "JOB_WORKER_ENABLED", value = "true" },
+        { name = "AGENT_WORKER_ENABLED", value = "true" },
+        { name = "MONITORING_WORKER_ENABLED", value = "true" },
+        { name = "DB_ECHO", value = "false" },
+        { name = "DB_SSL_MODE", value = "require" },
+        { name = "RUN_MIGRATIONS_ON_STARTUP", value = "false" }
+      ],
+      var.enable_redis_iam_rbac ? [
+        { name = "REDIS_AUTH_MODE", value = "aws_iam" },
+        { name = "REDIS_USERNAME", value = var.redis_app_username },
+        { name = "REDIS_IAM_REPLICATION_GROUP_ID", value = aws_elasticache_replication_group.redis.id }
+      ] : []
+    )
+    secrets = concat(
+      [
+        { name = "JWT_SECRET_KEY", valueFrom = "${var.secrets_arn}:JWT_SECRET_KEY::" },
+        { name = "CONNECTOR_SECRET_ENCRYPTION_KEY", valueFrom = "${var.secrets_arn}:CONNECTOR_SECRET_ENCRYPTION_KEY::" },
+        { name = "DATABASE_URL", valueFrom = "${var.secrets_arn}:DATABASE_URL::" },
+        { name = "REDIS_URL", valueFrom = "${var.secrets_arn}:REDIS_URL::" }
+      ],
+      var.enable_sentry_dsn_secret ? [
+        { name = "SENTRY_DSN", valueFrom = "${var.secrets_arn}:${var.sentry_dsn_secret_key}::" }
+      ] : []
+    )
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -645,7 +721,7 @@ resource "aws_ecs_task_definition" "frontend" {
   cpu                      = tostring(var.frontend_cpu)
   memory                   = tostring(var.frontend_memory)
   execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn          = aws_iam_role.ecs_task.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([{
     name         = "frontend"
@@ -671,7 +747,7 @@ resource "aws_ecs_task_definition" "migrate" {
   cpu                      = "512"
   memory                   = "1024"
   execution_role_arn       = aws_iam_role.ecs_execution.arn
-  task_role_arn          = aws_iam_role.ecs_task.arn
+  task_role_arn            = aws_iam_role.ecs_task.arn
 
   container_definitions = jsonencode([{
     name      = "migrate"

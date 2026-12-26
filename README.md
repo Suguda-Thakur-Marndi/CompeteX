@@ -2,7 +2,7 @@
 
 CompeteX AI is a multi-tenant global e-commerce competitive intelligence and autonomous research platform built with FastAPI, React 19, PostgreSQL 16, Redis 7, LangGraph, Playwright, Docker, and AWS Terraform IaC.
 
-> **Current Implementation Scope — Phases 1 through 13 (Local Complete / Cloud Activation Pending External Prerequisites)**
+> **Current Implementation Scope — Phases 1 through 13 (Local Full-Stack `ACCEPTED` / Cloud Activation `BLOCKED` on External Prerequisites)**
 > - **Phase 1 (Foundation):** Multi-tenant FastAPI + React Observatory UI, PostgreSQL 16 + Alembic schema, Argon2id/JWT auth, Redis health probes, Docker Compose.
 > - **Phase 2 (Global Data Acquisition):** Modular `BaseSource` framework (`OpenFoodFactsSource` v3.6, `PermittedJsonLdSource`, `MerchantProductFeedSource`, `ShopifyPublicCatalogSource`), async HTTPX client with rate limits/retries/circuit breaker, managed Playwright Chromium collector, DataImpulse proxy manager, Redis-backed job runner, SHA-256 raw evidence storage, append-only historical price observations (`IN`, `US`, `GB`, `DE`).
 > - **Phase 3 (Autonomous Multi-Agent Research):** LangGraph `StateGraph` (`planner`, `discovery`, `product`, parallel `pricing`/`reviews`, `matching`, `quality`, `market`, `persist`), durable PostgreSQL checkpointing (`AsyncPostgresSaver` / `ThreadBridgedPostgresSaver`), Redis-backed `ResearchExecutionManager`, Gemini/OpenAI providers with token/cost budgets, SSE streaming.
@@ -15,7 +15,7 @@ CompeteX AI is a multi-tenant global e-commerce competitive intelligence and aut
 > - **Phase 10 (Autonomous Decision Agents & HITL Governance):** Conditional 9-agent LangGraph topology (`phase10_v1`), 4-class epistemic taxonomy (`OBSERVED_FACT`, `CALCULATED_RESULT`, `ASSUMPTION`, `AI_INTERPRETATION`), 5 LangGraph `interrupt()` HITL approval gates (`plan_scope`, `budget_exceeded`, `scope_change`, `consequential_action`, `strategic_recommendation`), `FOR UPDATE` concurrency safety, anti-replay, expiry, Separation of Duties, immutable audit history.
 > - **Phase 11 (Production Readiness & Reliability):** Strict runtime config validation, multi-stage non-root Dockerfiles, hardened Nginx, OWASP security headers, payload limits (`413`), tiered Redis rate limits (`429`), JWT `jti` revocation, composite DB indexes (`0013`), Prometheus `/api/v1/metrics` + `/api/v1/health/details`, encrypted backup/restore (`app.ops.backup_restore`), distributed leases/retries/DLQ, dedicated `app.worker`, GitHub Actions CI/CD, frontend `ErrorBoundary`/`NetworkStatusBanner`.
 > - **Phase 12 (Cloud Architecture, Enterprise SSO & Session Security):** AWS Terraform module & isolated `staging`/`production` roots, Nginx TLS 1.3 config, pluggable Secrets Manager (`env`/AWS/GCP), optional PII-scrubbed Sentry, Enterprise SSO (OIDC PKCE `S256` / RSA JWKS / MFA `amr` / SAML 2.0 XML-DSig), HttpOnly cookie sessions + double-submit CSRF + refresh-token rotation/reuse detection + `logout-all`, organization security policies & immutable enterprise audit trail (`0014`), `React.lazy` code splitting, Prometheus/Alertmanager/Grafana Compose stack, off-site S3/GCS backup adapters.
-> - **Phase 13 (Live Cloud Deployment & Enterprise Integration — `BLOCKED` on External Prerequisites):** Remote state bootstrap (S3+DynamoDB lock), GitHub OIDC deploy IAM role, immutable ECR repos, frontend ECS service + one-off `migrate` task, conditional ALB HSTS in Nginx, `xmlsec1 1.2.41` baked into backend image, SAML XSW/StatusCode/required-claim hardening, opt-in AWS Budgets (`$250/mo` staging / `$1,200/mo` prod — alerts only, not a hard cap), `aws_preflight.py`, `tls_probe.py`. **Live AWS provisioning, ACM TLS staging, live IdP SSO, live alert delivery, cloud DR, and cloud load testing remain `BLOCKED` pending external CLIs, AWS credentials, spend approval, domain/ACM cert, and an Enterprise IdP tenant.**
+> - **Phase 13 (Live Cloud Deployment & Enterprise Integration — Local Full-Stack `ACCEPTED` / Cloud `BLOCKED` on External Prerequisites):** Remote state bootstrap (S3+DynamoDB lock), GitHub OIDC deploy IAM role, immutable ECR repos + `@sha256:` digest-pinned rollout (`deploy.yml` incl. digest-pinned `migrate` task), least-privilege ElastiCache Redis 7 IAM RBAC (`aws_elasticache_user`/`user_group`, zero passwords in Terraform state, `ElastiCacheIamCredentialProvider`), opt-in `SENTRY_DSN` secret wiring & deep PII scrubbing (backend + frontend `errorTracking.ts`), conditional ALB HSTS in Nginx, `xmlsec1 1.2.41` baked into backend image, SAML XSW/StatusCode/required-claim hardening, opt-in AWS Budgets (`$250/mo` staging / `$1,200/mo` prod — alerts only, not a hard cap), `aws_preflight.py`, `tls_probe.py`. **Local `2026-12-26` verification passed: `171/171` backend pytest, `51/51` frontend Vitest, `xmlsec1 1.2.41` `10/10`, live Playwright E2E (`33/10/10` viewport routes), `12/12` API security checks, live `gemini-2.5-flash` probe, `1,110/1,110` HTTP `200` load test (`10/25/50/100` users), Docker restart recovery + `20/20` DB integrity audit, and `Terraform v1.17.3` `fmt`/`validate` across `bootstrap/`, `staging/`, and `production/`. Live AWS provisioning, ACM TLS staging, live IdP SSO, live alert delivery, cloud DR, and cloud load testing remain `BLOCKED` pending AWS STS auth, spend approval, domain/ACM cert, and an Enterprise IdP tenant.**
 >
 > *Architecture Note on MCP:* CompeteX AI implements agent tooling via LangGraph + a least-privilege Python `AgentToolRegistry` allowlist (`backend/app/autonomous_research/tool_registry.py`), not an MCP server.
 
@@ -90,7 +90,7 @@ CompeteX/
    ```
    *(If `docker compose` plugin lookup fails in PowerShell, invoke `C:\Program Files\Docker\Docker\resources\cli-plugins\docker-compose.exe` directly.)*
 3. Endpoints:
-   - Frontend Observatory: `http://localhost:5173`
+   - Frontend Observatory: `http://localhost:5173` *(use `localhost`, not `127.0.0.1`, so `SameSite=Lax` HttpOnly cookies match `VITE_API_BASE_URL=http://localhost:8000/api/v1`)*
    - FastAPI OpenAPI Docs (non-production): `http://localhost:8000/docs`
    - Health / Readiness: `/api/v1/health`, `/api/v1/health/database`, `/api/v1/health/redis`, `/api/v1/health/details`
    - Prometheus Metrics (bearer-token gated in prod): `/api/v1/metrics`
@@ -107,7 +107,7 @@ cd backend
 .\.venv\Scripts\pytest.exe -q --tb=short
 .\.venv\Scripts\python.exe -m app.ops.integrity_audit
 ```
-*Note:* `backend/tests/conftest.py` automatically isolates `pytest` Redis traffic onto DB `/15` when `TEST_REDIS_URL` matches the dev stack DB `/0`, preventing a running `competex-backend` container from stealing test jobs.
+*Note:* `backend/tests/conftest.py` automatically isolates `pytest` Redis traffic onto DB `/15` when `TEST_REDIS_URL` targets the same local Redis instance and DB `/0` as `REDIS_URL` (normalizing `localhost`, `127.0.0.1`, and `::1`), preventing a running `competex-backend` container from stealing test jobs.
 
 ### Frontend
 ```powershell
@@ -140,6 +140,7 @@ See `.env.example`, `.env.staging.example`, and `.env.production.example` for fu
 
 ## Key Documentation Index
 - **Master Completion & Acceptance:**
+  - [FINAL_SYSTEM_VERIFICATION_REPORT.md](docs/FINAL_SYSTEM_VERIFICATION_REPORT.md)
   - [FINAL_PROJECT_COMPLETION_MASTER_PLAN.md](docs/FINAL_PROJECT_COMPLETION_MASTER_PLAN.md)
   - [FINAL_PROJECT_ACCEPTANCE_MATRIX.md](docs/FINAL_PROJECT_ACCEPTANCE_MATRIX.md)
   - [FINAL_PROJECT_COMPLETION_REPORT.md](docs/FINAL_PROJECT_COMPLETION_REPORT.md)

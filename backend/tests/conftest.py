@@ -3,6 +3,7 @@
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
+from urllib.parse import urlparse, urlunparse
 
 import pytest_asyncio
 from dotenv import load_dotenv
@@ -29,19 +30,33 @@ os.environ.setdefault(
 os.environ.setdefault("REDIS_URL", "redis://127.0.0.1:6379/0")
 if "TEST_DATABASE_URL" in os.environ:
     os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+
+
+def _normalize_local_redis_db(url: str) -> tuple[bool, int | None, int | None]:
+    """Return (is_local, port, db_index) for a Redis URL."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    is_local = host in {"127.0.0.1", "localhost", "::1"}
+    port = parsed.port or 6379
+    raw_db = (parsed.path or "").lstrip("/")
+    if not raw_db:
+        return is_local, port, 0
+    return is_local, port, int(raw_db) if raw_db.isdigit() else None
+
+
 _dev_redis_url = os.environ.get("REDIS_URL", "")
 if "TEST_REDIS_URL" in os.environ:
     _candidate_test_redis = os.environ["TEST_REDIS_URL"]
 else:
     _candidate_test_redis = _dev_redis_url
-# Isolate pytest Redis queues/leases onto DB /15 when TEST_REDIS_URL shares dev DB /0
-# (prevents a running Docker dev backend worker from stealing test research/collection jobs).
-if (
-    _candidate_test_redis.endswith("/0")
-    and ("127.0.0.1" in _candidate_test_redis or "localhost" in _candidate_test_redis)
-    and _candidate_test_redis == _dev_redis_url
-):
-    _candidate_test_redis = _candidate_test_redis[:-2] + "/15"
+# Isolate pytest Redis queues/leases onto DB /15 whenever TEST_REDIS_URL targets the same
+# local Redis instance & DB index as REDIS_URL (including localhost vs 127.0.0.1 aliases),
+# preventing a running Docker dev backend worker from stealing test research/collection jobs.
+_cand_local, _cand_port, _cand_db = _normalize_local_redis_db(_candidate_test_redis)
+_dev_local, _dev_port, _dev_db = _normalize_local_redis_db(_dev_redis_url)
+if _cand_local and _dev_local and _cand_port == _dev_port and _cand_db == 0 and _dev_db == 0:
+    _parsed_cand = urlparse(_candidate_test_redis)
+    _candidate_test_redis = urlunparse(_parsed_cand._replace(path="/15"))
 os.environ["REDIS_URL"] = _candidate_test_redis
 
 import app.models  # noqa: E402, F401
