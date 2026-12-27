@@ -173,6 +173,9 @@ describe('Routes and authentication guards', () => {
             timestamp: '2026-12-14T00:00:00Z',
           })
         }
+        if (url.includes('/intelligence/providers/status')) {
+          return jsonResponse({ providers: [] })
+        }
         return jsonResponse([])
       })
 

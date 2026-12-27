@@ -484,11 +484,89 @@ export function ExternalIntelligencePanel() {
                       {prof.pricing_notes && (
                         <p className="text-slate-400">Pricing: {prof.pricing_notes}</p>
                       )}
+                      {prof.product_features && prof.product_features.length > 0 && (
+                        <p className="text-slate-400">
+                          Features: {prof.product_features.join(', ')}
+                        </p>
+                      )}
+                      {prof.source_urls && prof.source_urls.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {prof.source_urls.map((url) => (
+                            <a
+                              key={url}
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-[10px] text-blue-400 hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              citation
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
               </div>
             )}
+
+            <StatementList
+              items={detail.analysis.feature_comparison_notes}
+              title="Website & Product Findings"
+            />
+
+            {(() => {
+              const serpRows = detail.sources.filter((s) => s.provider_name === 'serpapi')
+              if (serpRows.length === 0) return null
+              return (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                      Search Visibility Observations
+                    </h3>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      Single-point snapshots (not historical trend)
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto rounded-md border border-border">
+                    <table className="w-full min-w-[520px] text-left text-xs">
+                      <thead className="border-b border-border bg-[#0d1422] text-[10px] uppercase text-slate-400">
+                        <tr>
+                          <th className="px-3 py-2">Rank</th>
+                          <th className="px-3 py-2">Query</th>
+                          <th className="px-3 py-2">Result</th>
+                          <th className="px-3 py-2">Collected</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/70">
+                        {serpRows.map((s) => (
+                          <tr key={s.id} className="bg-[#0f172a]/50">
+                            <td className="px-3 py-2 font-mono text-slate-300">
+                              {s.rank_position !== null ? `#${s.rank_position}` : '—'}
+                            </td>
+                            <td className="px-3 py-2 text-slate-300">{s.search_query ?? '—'}</td>
+                            <td className="px-3 py-2">
+                              <a
+                                href={s.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-400 hover:underline"
+                              >
+                                {s.title}
+                              </a>
+                            </td>
+                            <td className="px-3 py-2 font-mono text-[10px] text-slate-500">
+                              {formatTimestamp(s.collected_at)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )
+            })()}
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <StatementList items={detail.analysis.swot?.strengths} title="SWOT · Strengths" />

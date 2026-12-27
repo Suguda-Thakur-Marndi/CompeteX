@@ -114,6 +114,15 @@ def _build_markdown_export(job: ExternalResearchJob, sources: list[ExternalResea
                 lines.append(f"- **Sources:** {', '.join(prof['source_urls'])}")
             lines.append("")
 
+    features = analysis.get("feature_comparison_notes") or []
+    if features:
+        lines.append("## Product & Feature Comparison")
+        for st in features:
+            urls = ", ".join(st.get("source_urls") or [])
+            cls = st.get("classification", "ai_interpretation")
+            lines.append(f"- [{cls}] {st.get('claim', '')}" + (f" ({urls})" if urls else ""))
+        lines.append("")
+
     swot = analysis.get("swot") or {}
     if any(swot.get(k) for k in ("strengths", "weaknesses", "opportunities", "threats")):
         lines.append("## SWOT Analysis")
@@ -128,6 +137,15 @@ def _build_markdown_export(job: ExternalResearchJob, sources: list[ExternalResea
                         f"- [{cls}] {st.get('claim', '')}" + (f" ({urls})" if urls else "")
                     )
                 lines.append("")
+
+    positioning = analysis.get("market_positioning") or []
+    if positioning:
+        lines.append("## Market Positioning")
+        for st in positioning:
+            urls = ", ".join(st.get("source_urls") or [])
+            cls = st.get("classification", "ai_interpretation")
+            lines.append(f"- [{cls}] {st.get('claim', '')}" + (f" ({urls})" if urls else ""))
+        lines.append("")
 
     recs = analysis.get("strategic_recommendations") or []
     if recs:

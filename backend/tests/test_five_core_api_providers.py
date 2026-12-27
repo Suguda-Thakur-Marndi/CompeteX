@@ -325,7 +325,17 @@ async def test_firecrawl_ssrf_denylist_redirect_and_extraction() -> None:
                     }
                 },
             )
-        return httpx.Response(200, json={"links": ["https://competitor-a.example.com/features"]})
+        return httpx.Response(
+            200,
+            json={
+                "links": [
+                    {
+                        "url": "https://competitor-a.example.com/features",
+                        "title": "Features",
+                    }
+                ]
+            },
+        )
 
     fc = FirecrawlProvider(
         _make_settings(firecrawl_denied_domains="blocked.example.com"),

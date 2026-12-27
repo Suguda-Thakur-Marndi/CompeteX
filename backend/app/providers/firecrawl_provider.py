@@ -206,15 +206,14 @@ class FirecrawlProvider(BaseExternalProvider):
         """Scrape a single SSRF-validated public page into sanitized Markdown / structured JSON."""
         api_key = self._require_key()
         safe_url = await self._guard_url(url, allowed_domains=allowed_domains)
-        formats = ["markdown"]
+        formats: list[Any] = ["markdown"]
         body: dict[str, Any] = {
             "url": safe_url,
             "formats": formats,
             "onlyMainContent": True,
         }
         if extract_schema:
-            formats.append("extract")
-            body["extract"] = {"schema": extract_schema}
+            formats.append({"type": "json", "schema": extract_schema})
 
         data, _status, _latency_ms = await self._request_json(
             "POST",
@@ -260,14 +259,15 @@ class FirecrawlProvider(BaseExternalProvider):
         """Discover public sitemap links for a validated target site."""
         api_key = self._require_key()
         safe_url = await self._guard_url(url, allowed_domains=allowed_domains)
+        map_payload: dict[str, Any] = {
+            "url": safe_url,
+            "limit": max(1, min(self.settings.firecrawl_max_pages * 5, limit)),
+            "sitemap": "include" if self.settings.firecrawl_respect_robots else "skip",
+        }
         data, _status, _latency_ms = await self._request_json(
             "POST",
             f"{self.settings.firecrawl_base_url.rstrip('/')}/map",
-            json_body={
-                "url": safe_url,
-                "limit": max(1, min(self.settings.firecrawl_max_pages * 5, limit)),
-                "ignoreSitemap": not self.settings.firecrawl_respect_robots,
-            },
+            json_body=map_payload,
             headers={"Authorization": f"Bearer {api_key}"},
             secret_values=(api_key,),
             cancel_event=cancel_event,
@@ -277,7 +277,10 @@ class FirecrawlProvider(BaseExternalProvider):
             return []
         safe_links: list[str] = []
         for link in raw_links:
-            candidate = str(link).strip()
+            if isinstance(link, dict):
+                candidate = str(link.get("url") or "").strip()
+            else:
+                candidate = str(link).strip()
             if not candidate.startswith(("http://", "https://")):
                 continue
             try:
@@ -307,16 +310,19 @@ class FirecrawlProvider(BaseExternalProvider):
             self.settings.firecrawl_max_pages,
             max(1, max_pages if max_pages is not None else self.settings.firecrawl_max_pages),
         )
+        json_payload: dict[str, Any] = {
+            "url": safe_url,
+            "maxDiscoveryDepth": eff_depth,
+            "limit": eff_pages,
+            "allowBackwardLinks": False,
+            "scrapeOptions": {"formats": ["markdown"], "onlyMainContent": True},
+        }
+        if not self.settings.firecrawl_respect_robots:
+            json_payload["sitemap"] = "include"
         data, _status, _latency_ms = await self._request_json(
             "POST",
             f"{self.settings.firecrawl_base_url.rstrip('/')}/crawl",
-            json_body={
-                "url": safe_url,
-                "maxDepth": eff_depth,
-                "limit": eff_pages,
-                "allowBackwardLinks": False,
-                "scrapeOptions": {"formats": ["markdown"], "onlyMainContent": True},
-            },
+            json_body=json_payload,
             headers={"Authorization": f"Bearer {api_key}"},
             secret_values=(api_key,),
             cancel_event=cancel_event,
